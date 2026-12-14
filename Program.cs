@@ -13,6 +13,7 @@ if (int.TryParse(port, out var hostingPort) && hostingPort is > 0 and <= 65535)
     builder.WebHost.UseUrls($"http://0.0.0.0:{hostingPort}");
 
 var app = builder.Build();
+var sandboxConcurrency = new SemaphoreSlim(3, 3);
 
 app.UseDefaultFiles();
 app.UseStaticFiles();
@@ -290,6 +291,73 @@ static async Task<(bool Bulundu, int ExitCode, string Stdout, string Stderr)> Py
     return (false, -1, "", "PYTHON_NOT_FOUND");
 }
 
+static async Task<(bool Basarili, int ExitCode, string Stdout, string Stderr)> RenderSandboxCalistir(string dil, string kod)
+{
+    string geciciDosya = Path.Combine(Path.GetTempPath(), $"kod-akademisi-{Guid.NewGuid():N}.{(dil == "python" ? "py" : "csx")}");
+    await File.WriteAllTextAsync(geciciDosya, kod, new UTF8Encoding(false));
+
+    try
+    {
+        string python = Environment.GetEnvironmentVariable("RENDER_SDK_PYTHON") ?? "python3";
+        string adapter = Path.Combine(AppContext.BaseDirectory, "render_sandbox.py");
+        var psi = new ProcessStartInfo
+        {
+            FileName = python,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8
+        };
+        psi.ArgumentList.Add(adapter);
+        psi.ArgumentList.Add(dil);
+        psi.ArgumentList.Add(geciciDosya);
+
+        using var proc = Process.Start(psi);
+        if (proc == null) return (false, -1, "", "Sandbox servisi başlatılamadı.");
+
+        using var cts = new CancellationTokenSource(75000);
+        var stdoutTask = proc.StandardOutput.ReadToEndAsync(cts.Token);
+        var stderrTask = proc.StandardError.ReadToEndAsync(cts.Token);
+        try
+        {
+            await proc.WaitForExitAsync(cts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            try { proc.Kill(true); } catch { }
+            return (false, -1, "", "Sandbox yanıt süresi aşıldı.");
+        }
+
+        string stdout = await stdoutTask;
+        string stderr = await stderrTask;
+        if (proc.ExitCode != 0)
+            return (false, proc.ExitCode, "", string.IsNullOrWhiteSpace(stderr) ? "Sandbox çalıştırıcısı hata verdi." : stderr);
+
+        using var json = JsonDocument.Parse(stdout);
+        var root = json.RootElement;
+        return (
+            true,
+            root.TryGetProperty("exitCode", out var exitCode) ? exitCode.GetInt32() : -1,
+            root.TryGetProperty("stdout", out var output) ? output.GetString() ?? "" : "",
+            root.TryGetProperty("stderr", out var errors) ? errors.GetString() ?? "" : ""
+        );
+    }
+    catch (Exception ex)
+    {
+        return (false, -1, "", ex.Message);
+    }
+    finally
+    {
+        try { if (File.Exists(geciciDosya)) File.Delete(geciciDosya); } catch { }
+    }
+}
+
+static string KodCalistiriciModu(IWebHostEnvironment environment) =>
+    (Environment.GetEnvironmentVariable("CODE_RUNNER_MODE") ?? (environment.IsDevelopment() ? "local" : "disabled"))
+    .Trim().ToLowerInvariant();
+
 static async Task<string?> PythonKodIncele(string geciciDosya, KodKurallari? kurallar)
 {
     if (kurallar == null) return null;
@@ -359,16 +427,82 @@ print(json.dumps({'decl':list(decl),'used':list(used),'cons':list(cons),'ops':li
     }
 }
 
+static async Task<string?> PythonMetniIncele(string kod, KodKurallari? kurallar)
+{
+    string path = Path.Combine(Path.GetTempPath(), $"py_kural_{Guid.NewGuid():N}.py");
+    try
+    {
+        await File.WriteAllTextAsync(path, kod, new UTF8Encoding(false));
+        return await PythonKodIncele(path, kurallar);
+    }
+    finally
+    {
+        try { if (File.Exists(path)) File.Delete(path); } catch { }
+    }
+}
+
 app.MapPost("/calistir", async (KodIstegi istek) =>
 {
     string dil = (istek.Dil ?? "csharp").ToLowerInvariant();
+    string kod = istek.Kod ?? "";
+    string calistiriciModu = KodCalistiriciModu(app.Environment);
+
+    if (calistiriciModu == "disabled")
+        return Results.Json(new { basarili = false, cikti = "Kod çalıştırma şu anda kapalı. Site yöneticisi güvenli sandbox ayarlarını tamamladığında yeniden açılacak." }, statusCode: 503);
+
+    if (dil is not ("csharp" or "python"))
+        return Results.BadRequest(new { basarili = false, cikti = "Desteklenmeyen programlama dili." });
+
+    if (kod.Length > 12000)
+        return Results.BadRequest(new { basarili = false, cikti = "Kod en fazla 12.000 karakter olabilir." });
+
+    if (calistiriciModu == "render")
+    {
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("RENDER_API_KEY")) ||
+            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("RENDER_WORKSPACE_ID")) ||
+            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("RENDER_SANDBOX_GROUP_ID")) ||
+            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("RENDER_SANDBOX_IMAGE")))
+        {
+            return Results.Json(new { basarili = false, cikti = "Kod çalıştırma henüz ayarlanmadı. Sandbox grubu, çalıştırıcı imajı ve sunucu anahtarı eksik." }, statusCode: 503);
+        }
+
+        if (!await sandboxConcurrency.WaitAsync(0))
+            return Results.Json(new { basarili = false, cikti = "Şu anda başka öğrenciler kod çalıştırıyor. Birkaç saniye sonra tekrar dene." }, statusCode: 429);
+
+        try
+        {
+            var sandboxSonucu = await RenderSandboxCalistir(dil, kod);
+            if (!sandboxSonucu.Basarili)
+            {
+                app.Logger.LogError("Render sandbox execution failed: {Error}", sandboxSonucu.Stderr);
+                return Results.Json(new { basarili = false, cikti = "Sandbox çalıştırıcısına bağlanılamadı. Lütfen biraz sonra tekrar dene." }, statusCode: 503);
+            }
+
+            if (sandboxSonucu.ExitCode != 0)
+            {
+                string teknikHata = dil == "python"
+                    ? PythonHataAcikla(sandboxSonucu.Stderr)
+                    : $"❌ Kod çalışırken hata oluştu:\n   → {sandboxSonucu.Stderr.Trim()}";
+                return Results.Ok(new { basarili = false, cikti = teknikHata });
+            }
+
+            string? incelemeHatasi = dil == "python"
+                ? await PythonMetniIncele(kod, istek.Kurallar)
+                : CSharpKodIncele(kod, istek.Kurallar);
+            return Results.Ok(new { basarili = true, cikti = sandboxSonucu.Stdout, incelemeHatasi });
+        }
+        finally { sandboxConcurrency.Release(); }
+    }
+
+    if (calistiriciModu != "local")
+        return Results.Json(new { basarili = false, cikti = "Kod çalıştırıcı modu geçersiz. Site yöneticisi ayarları kontrol etmeli." }, statusCode: 503);
 
     if (dil == "python")
     {
         string geciciDosya = Path.Combine(Path.GetTempPath(), $"py_ders_{Guid.NewGuid():N}.py");
         try
         {
-            await File.WriteAllTextAsync(geciciDosya, istek.Kod ?? "", new UTF8Encoding(false));
+            await File.WriteAllTextAsync(geciciDosya, kod, new UTF8Encoding(false));
             var sonuc = await PythonKomutuCalistir(new[] { geciciDosya });
 
             if (!sonuc.Bulundu)
@@ -409,9 +543,9 @@ app.MapPost("/calistir", async (KodIstegi istek) =>
 
     try
     {
-        await CSharpScript.RunAsync(istek.Kod, csharpAyarlari);
+        await CSharpScript.RunAsync(kod, csharpAyarlari);
         string sonuc = yazici.ToString();
-        string? csIncelemeHatasi = CSharpKodIncele(istek.Kod ?? "", istek.Kurallar);
+        string? csIncelemeHatasi = CSharpKodIncele(kod, istek.Kurallar);
         return Results.Ok(new { basarili = true, cikti = sonuc, incelemeHatasi = csIncelemeHatasi });
     }
     catch (CompilationErrorException ex)
@@ -448,6 +582,9 @@ app.MapPost("/analiz", async (KodIstegi istek) =>
 {
     if (string.IsNullOrWhiteSpace(istek.Kod))
         return Results.Ok(Array.Empty<object>());
+
+    if (istek.Kod.Length > 12000)
+        return Results.BadRequest(new { mesaj = "Kod en fazla 12.000 karakter olabilir." });
 
     string dil = (istek.Dil ?? "csharp").ToLowerInvariant();
 

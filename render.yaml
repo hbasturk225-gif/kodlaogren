@@ -8,3 +8,14 @@ services:
     dockerContext: .
     healthCheckPath: /saglik
     autoDeployTrigger: off
+    envVars:
+      - key: CODE_RUNNER_MODE
+        value: disabled
+      - key: RENDER_API_KEY
+        sync: false
+      - key: RENDER_WORKSPACE_ID
+        sync: false
+      - key: RENDER_SANDBOX_GROUP_ID
+        sync: false
+      - key: RENDER_SANDBOX_IMAGE
+        value: kod-akademisi-runner
