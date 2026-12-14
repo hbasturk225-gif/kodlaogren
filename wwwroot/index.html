@@ -111,6 +111,18 @@
         </div>
     </div>
 
+    <dialog class="feature-dialog" id="achievementDialog" aria-labelledby="achievementTitle">
+        <div class="dialog-heading"><div><span class="section-kicker">İLERLEME</span><h2 id="achievementTitle">Rozetler</h2></div><button class="dialog-close" onclick="document.getElementById('achievementDialog').close()" aria-label="Kapat">×</button></div>
+        <div class="achievement-list" id="achievementList"></div>
+    </dialog>
+
+    <dialog class="feature-dialog glossary-dialog" id="glossaryDialog" aria-labelledby="glossaryTitle">
+        <div class="dialog-heading"><div><span class="section-kicker">HIZLI BAŞVURU</span><h2 id="glossaryTitle">Kodlama sözlüğü</h2></div><button class="dialog-close" onclick="document.getElementById('glossaryDialog').close()" aria-label="Kapat">×</button></div>
+        <label class="glossary-search-label" for="glossarySearch">Terim ara</label>
+        <input id="glossarySearch" class="glossary-search" type="search" placeholder="Örn. döngü, fonksiyon..." oninput="sozlukSonuclariniCiz()">
+        <div class="glossary-list" id="glossaryList"></div>
+    </dialog>
+
     <script src="https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.45.0/min/vs/loader.min.js"></script>
     <script src="js/curriculum.js"></script>
     <script src="js/app.js"></script>

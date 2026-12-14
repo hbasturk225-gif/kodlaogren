@@ -1,7 +1,6 @@
         const mufredat = window.mufredat;
 
 const DURUM_ANAHTARI = "kod_akademisi_durum_v2";
-const GUNLUK_HEDEF = 2;
 let varsayilanDurum = {
             xp: 0,
             kupalar: 0,
@@ -11,6 +10,7 @@ let varsayilanDurum = {
             kodTaslaklari: {},
             tamamlanmaTarihleri: {},
             gunlukSeri: 0,
+            gunlukHedef: 2,
             sonCalismaTarihi: null
         };
 
@@ -26,7 +26,8 @@ let varsayilanDurum = {
                     acilanIpuclari: { ...varsayilanDurum.acilanIpuclari, ...(kayit.acilanIpuclari || {}) },
                     kodTaslaklari: kayit.kodTaslaklari || {},
                     tamamlanmaTarihleri: kayit.tamamlanmaTarihleri || {},
-                    gunlukSeri: Number.isFinite(kayit.gunlukSeri) ? kayit.gunlukSeri : 0
+                    gunlukSeri: Number.isFinite(kayit.gunlukSeri) ? kayit.gunlukSeri : 0,
+                    gunlukHedef: [1, 2, 3, 5].includes(Number(kayit.gunlukHedef)) ? Number(kayit.gunlukHedef) : 2
                 };
             } catch {
                 return structuredClone(varsayilanDurum);
@@ -190,7 +191,8 @@ let varsayilanDurum = {
             const aktifDiller = Object.values(mufredat).filter(dil => dil.aktif);
             const toplamDers = aktifDiller.reduce((toplam, dil) => toplam + dil.dersler.length, 0);
             const tamamlananDers = aktifDiller.reduce((toplam, dil) => toplam + (durum.tamamlananlar[dil.id] || []).length, 0);
-            const gunlukIlerleme = Math.min(bugunTamamlananDersSayisi(), GUNLUK_HEDEF);
+            const gunlukHedef = durum.gunlukHedef || 2;
+            const gunlukIlerleme = Math.min(bugunTamamlananDersSayisi(), gunlukHedef);
             const seriDevamEdiyor = tarihFarki(bugununTarihi(), durum.sonCalismaTarihi) <= 1;
             const sonraki = siradakiDers(durum.sonSecilenDil) || aktifDiller.map(dil => siradakiDers(dil.id)).find(Boolean);
             const dashboard = document.getElementById("studyDashboard");
@@ -206,10 +208,91 @@ let varsayilanDurum = {
                     <div class="dashboard-metric"><span>ÇALIŞMA SERİSİ</span><strong>${seriDevamEdiyor ? durum.gunlukSeri : 0} gün</strong></div>
                     <div class="dashboard-metric"><span>TAMAMLANAN DERS</span><strong>${tamamlananDers} / ${toplamDers}</strong></div>
                     <div class="dashboard-goal">
-                        <div><span>Bugünkü hedef</span><strong>${gunlukIlerleme} / ${GUNLUK_HEDEF} ders</strong></div>
-                        <div class="goal-track"><span style="width:${Math.round((gunlukIlerleme / GUNLUK_HEDEF) * 100)}%"></span></div>
+                        <div><span>Bugünkü hedef</span><strong>${gunlukIlerleme} / ${gunlukHedef} ders</strong></div>
+                        <div class="goal-controls"><div class="goal-track"><span style="width:${Math.round((gunlukIlerleme / gunlukHedef) * 100)}%"></span></div>
+                        <label>Günlük hedef <select aria-label="Günlük ders hedefi" onchange="gunlukHedefiAyarla(this.value)">${[1, 2, 3, 5].map(sayi => `<option value="${sayi}" ${sayi === gunlukHedef ? "selected" : ""}>${sayi} ders</option>`).join("")}</select></label></div>
                     </div>
+                    <button class="dashboard-badges" onclick="rozetleriAc()">Rozetler · ${kazanilanRozetSayisi()}/${ROZETLER.length}</button>
                 </div>`;
+        }
+
+        function gunlukHedefiAyarla(deger) {
+            const hedef = Number(deger);
+            if (![1, 2, 3, 5].includes(hedef)) return;
+            durum.gunlukHedef = hedef;
+            durumuKaydet();
+            ogrenmeOzetiniCiz();
+        }
+
+        const ROZETLER = [
+            { ad: "İlk Adım", aciklama: "İlk dersini tamamla.", kosul: ({ ders }) => ders >= 1 },
+            { ad: "Düzenli Çalışan", aciklama: "5 ders tamamla.", kosul: ({ ders }) => ders >= 5 },
+            { ad: "Meraklı", aciklama: "10 ders tamamla.", kosul: ({ ders }) => ders >= 10 },
+            { ad: "Uygulamacı", aciklama: "İlk proje dersini tamamla.", kosul: ({ proje }) => proje >= 1 },
+            { ad: "Üretici", aciklama: "5 proje görevi tamamla.", kosul: ({ proje }) => proje >= 5 },
+            { ad: "Bir Haftalık Seri", aciklama: "7 günlük çalışma serisine ulaş.", kosul: ({ seri }) => seri >= 7 },
+            { ad: "Hedef Tamam", aciklama: "Günlük hedefine ulaş.", kosul: ({ bugun, hedef }) => bugun >= hedef },
+            { ad: "Kurs Mezunu", aciklama: "Bir dilin tüm derslerini bitir.", kosul: ({ kurs }) => kurs }
+        ];
+
+        function rozetDurumu() {
+            const tamamlanan = Object.entries(durum.tamamlananlar).flatMap(([dilId, dersler]) => (dersler || []).map(index => ({ dilId, index })));
+            const proje = tamamlanan.filter(({ dilId, index }) => mufredat[dilId]?.dersler[index]?.projeMi).length;
+            const kurs = Object.values(mufredat).some(dil => dil.aktif && dil.dersler.length > 0 && dil.dersler.every((_, index) => (durum.tamamlananlar[dil.id] || []).includes(index)));
+            return { ders: tamamlanan.length, proje, seri: durum.gunlukSeri || 0, bugun: bugunTamamlananDersSayisi(), hedef: durum.gunlukHedef || 2, kurs };
+        }
+
+        function kazanilanRozetSayisi() {
+            const bilgiler = rozetDurumu();
+            return ROZETLER.filter(rozet => rozet.kosul(bilgiler)).length;
+        }
+
+        function rozetleriAc() {
+            const bilgiler = rozetDurumu();
+            document.getElementById("achievementList").innerHTML = ROZETLER.map(rozet => {
+                const acik = rozet.kosul(bilgiler);
+                return `<article class="achievement-card ${acik ? "earned" : "locked"}"><span class="achievement-icon">${acik ? "★" : "◇"}</span><div><strong>${rozet.ad}</strong><p>${rozet.aciklama}</p></div><span class="achievement-state">${acik ? "Kazanıldı" : "Kilitli"}</span></article>`;
+            }).join("");
+            document.getElementById("achievementDialog").showModal();
+        }
+
+        const SOZLUK = [
+            ["Algoritma", "Bir problemi çözmek için izlenen, sıralı ve sonlu adımlar.", "Bir sayının tek mi çift mi olduğunu bulma adımları."],
+            ["Değişken", "Programda kullanacağımız veriye isim veren alan.", "int yas = 16; içindeki yas bir değişkendir."],
+            ["Veri tipi", "Bir değerin hangi tür bilgiyi tuttuğunu belirtir.", "int tam sayı, string metin, bool doğru/yanlış tutar."],
+            ["Koşul", "Bir ifade doğruysa farklı, yanlışsa farklı kod çalıştırır.", "if (puan >= 50)"],
+            ["Döngü", "Kod parçasını belirli koşullarla tekrar çalıştırır.", "for ve while döngü örnekleridir."],
+            ["Dizi / Liste", "Birden çok değeri sıralı biçimde saklar.", "int[] notlar = {70, 85, 90};"],
+            ["Sözlük (Dictionary)", "Anahtar-değer çiftleriyle veriye isim üzerinden ulaşır.", "Ürün kodunu ürün adıyla eşleştirebilirsin."],
+            ["Metot / Fonksiyon", "Belirli işi yapan, çağrıldığında çalışan isimli kod bölümü.", "Topla(3, 4) bir fonksiyon çağrısıdır."],
+            ["Parametre", "Bir metoda gönderilen girdinin adıdır.", "Topla(int a, int b) metodunda a ve b parametredir."],
+            ["Dönüş değeri", "Metodun hesaplayıp çağıran koda geri verdiği sonuç.", "return toplam;"],
+            ["Sınıf ve nesne", "Sınıf taslaktır; nesne bu taslaktan oluşturulan örnektir.", "Urun sınıfından bir kalem nesnesi üretilebilir."],
+            ["Hata ayıklama", "Programdaki hatanın kaynağını bulup düzeltme süreci.", "Değişkenleri ve hata mesajını incelemek yardımcı olur."],
+            ["Test", "Kodun beklenen sonucu üretip üretmediğini kontrol eder.", "2 + 3 işleminin sonucunun 5 olduğunu doğrulamak."],
+            ["Doğrulama", "Kullanıcı girdisinin kurallara uygunluğunu kontrol eder.", "Negatif miktar girilmesini engellemek."],
+            ["İstisna", "Çalışma sırasında oluşan ve ele alınabilen hata durumudur.", "Sayı beklerken metin girilmesi dönüşüm hatası verebilir."]
+        ];
+
+        function sozluguAc() {
+            sozlukSonuclariniCiz();
+            document.getElementById("glossaryDialog").showModal();
+            document.getElementById("glossarySearch").focus();
+        }
+
+        function sozlukSonuclariniCiz() {
+            const arama = metniNormallestir(document.getElementById("glossarySearch").value);
+            document.getElementById("glossaryList").innerHTML = SOZLUK.filter(([terim, aciklama, ornek]) => metniNormallestir(`${terim} ${aciklama} ${ornek}`).includes(arama))
+                .map(([terim, aciklama, ornek]) => `<article class="glossary-item"><h3>${terim}</h3><p>${aciklama}</p><code>${ornek}</code></article>`).join("") || `<p class="empty-state">Bu aramayla eşleşen terim yok.</p>`;
+        }
+
+        function testRaporunuCiz({ calisma, cikti, yapi }) {
+            const testler = [
+                ["Kod çalıştı", calisma, calisma ? "Program sorunsuz çalıştı." : "Önce derleme veya çalışma hatasını düzelt."],
+                ["Beklenen çıktı", cikti, cikti ? "Çıktı görevdeki sonuçla eşleşti." : "Ekrana yazdırdığın sonucu görevle karşılaştır."],
+                ["Kod kuralları", yapi, yapi === null ? "Program çalıştıktan sonra bu kontrol yapılacak." : yapi ? "Gerekli değişken ve yapılar bulundu." : "Görevde istenen kod yapısını tamamla."]
+            ];
+            document.getElementById("durum").innerHTML = `<section class="test-report" aria-live="polite"><h3>Görev kontrolü</h3>${testler.map(([baslik, tamam, aciklama]) => `<div class="test-row ${tamam === null ? "pending" : tamam ? "passed" : "failed"}"><span>${tamam === null ? "–" : tamam ? "✓" : "·"}</span><div><strong>${baslik}</strong><small>${aciklama}</small></div><b>${tamam === null ? "Bekliyor" : tamam ? "Geçti" : "Eksik"}</b></div>`).join("")}</section>`;
         }
 
         function anaEkraniCiz() {
@@ -619,6 +702,7 @@ let varsayilanDurum = {
                     <span>Seviye: ${seviye}</span>
                     <span>⏱ ${tahminiDakika} dk</span>
                     <span>${aktifDersIndex + 1} / ${dil.dersler.length}</span>
+                    <button class="glossary-open" onclick="sozluguAc()">Sözlüğü aç</button>
                 </div>
                 <h1>${ders.baslik}</h1>
                 <div class="lesson-objective">
@@ -686,6 +770,7 @@ let varsayilanDurum = {
                 if (!veri.basarili) {
                     ciktiDiv.classList.add("cikti-hata");
                     document.getElementById("problemCountTab").innerText = "Sorunlar (1)";
+                    testRaporunuCiz({ calisma: false, cikti: false, yapi: null });
                     return;
                 }
 
@@ -695,13 +780,14 @@ let varsayilanDurum = {
                 const hedefCikti = metniNormallestir(ders.beklenenCikti);
 
                 if (kullaniciCiktisi !== hedefCikti) {
-                    durumDiv.innerHTML = `<div class="msg-err">Kod çalıştı ancak çıktısı görevde istenen sonuçla eşleşmiyor. Tekrar dene.</div>`;
+                    testRaporunuCiz({ calisma: true, cikti: false, yapi: !veri.incelemeHatasi });
                     return;
                 }
 
                 // Çıktı doğruysa şimdi Kod İnceleme sonucunu kontrol et
                 if (veri.incelemeHatasi) {
-                    durumDiv.innerHTML = `<div class="msg-warn"><strong>Kod yapısı görev kurallarına uymuyor.</strong><br>${veri.incelemeHatasi}</div>`;
+                    testRaporunuCiz({ calisma: true, cikti: true, yapi: false });
+                    durumDiv.innerHTML += `<div class="msg-warn">${veri.incelemeHatasi}</div>`;
                     return;
                 }
 
@@ -723,7 +809,8 @@ let varsayilanDurum = {
                     durumuKaydet();
                 }
 
-                durumDiv.innerHTML = `<div class="msg-ok">Doğru. Çıktı ve kod yapısı kontrol edildi.${odulMesaji}</div>`;
+                testRaporunuCiz({ calisma: true, cikti: true, yapi: true });
+                durumDiv.innerHTML += `<div class="msg-ok">Doğru. Çıktı ve kod yapısı kontrol edildi.${odulMesaji}</div>`;
                 if (aktifDersIndex < dil.dersler.length - 1) {
                     document.getElementById("sonrakiBtn").disabled = false;
                 } else {
@@ -745,6 +832,7 @@ let varsayilanDurum = {
                 kodTaslaklari: {},
                 tamamlanmaTarihleri: {},
                 gunlukSeri: 0,
+                gunlukHedef: 2,
                 sonCalismaTarihi: null
             };
             durumuKaydet();
