@@ -1,60 +1,49 @@
 # Kod Akademisi
 
-Türkçe, etkileşimli bir C# ve Python öğrenme platformu. Öğrenci konu anlatımını okuyabilir, editörde kod yazıp çalıştırabilir, görev kontrolünden sonra öğrenme yolunda ilerleyebilir.
+Türkçe, etkileşimli bir C# ve Python öğrenme platformu. Öğrenci konu anlatımını okuyabilir, editörde kod yazıp çalıştırabilir ve görevleri tamamlayarak öğrenme yolunda ilerleyebilir.
+
+## Vercel'de yayınlama
+
+Web sitesini Vercel'in ücretsiz Hobby planında kişisel ve ticari olmayan proje olarak yayınlayabilirsin. Kod çalıştırma, Vercel Sandbox içinde ayrı ve ağ erişimi kapalı bir sanal makinede gerçekleşir. Hobby kotası dolduğunda yeni kod çalıştırmaları beklemeye alınır; kota yenilendiğinde tekrar açılır. Ücretsiz planda kota aşım ücreti alınmaz. Güncel sınırlar ve plan şartları için Vercel'in [Sandbox fiyatlandırmasına](https://vercel.com/docs/sandbox/pricing), [Hobby planına](https://vercel.com/docs/plans/hobby) ve [kullanım şartlarına](https://vercel.com/legal/terms) bak.
+
+### İlk kurulum
+
+1. Vercel'de **New Project** seçip `hbasturk225-gif/kodlaogren` GitHub deposunu içe aktar. Framework ayarını **Other** bırak; kök dizin depo kökü (`.`) olmalı.
+2. İlk dağıtımın tamamlanmasını bekle. Statik sayfa ve API uçları bu depodaki `vercel.json` ile ayarlanır.
+3. Vercel projesinin **Settings → Security → OIDC** bölümünde GitHub deposu `hbasturk225-gif/kodlaogren` ve `Publish Vercel sandbox runner image` iş akışı için Vercel Container Registry yazma izni veren OIDC policy oluştur.
+4. GitHub deposunda **Settings → Secrets and variables → Actions → Variables** bölümüne şu değişkenleri ekle:
+   - `VERCEL_TEAM_ID`: Vercel takım kimliği. Kişisel hesabında dashboard'daki hesap ayarlarından alınır.
+   - `VERCEL_TEAM_SLUG`: Vercel hesap/takım slug'ı.
+   - `VERCEL_PROJECT_SLUG`: Vercel projesinin slug'ı.
+5. GitHub'da **Actions → Publish Vercel sandbox runner image → Run workflow** ile çalıştırıcı imajını yayınla. Bu imaj C# .NET SDK ve Python içerir.
+6. Vercel projesinde **Settings → Environment Variables** altına `VERCEL_SANDBOX_IMAGE` değişkenini `kod-akademisi-runner:latest` değeriyle ekle ve yeniden deploy et.
+
+GitHub OIDC ile imaj yayınlamak için uzun ömürlü bir erişim anahtarı saklamak gerekmez. Vercel'de projeyi GitHub'a bağladıktan sonra `main` dalındaki yeni commit'ler otomatik dağıtılır. Sandbox imajı ise yalnızca çalıştırıcı dosyaları değiştiğinde veya iş akışı elle başlatıldığında yayınlanır.
+
+### Vercel uçları
+
+- `wwwroot/`: tarayıcı arayüzü ve statik dosyalar.
+- `api/calistir.ts`: C# ve Python kodunu izole Sandbox'ta çalıştırır; her çalıştırma en fazla 8 saniyedir ve ağ erişimi kapalıdır.
+- `api/analiz.ts`: editörün canlı inceleme isteğine yanıt verir. Kesin derleme ve çalışma hataları **Kodu Çalıştır** ile gösterilir.
+- `sandbox-runner/`: Vercel Container Registry'ye yayınlanan .NET ve Python çalıştırıcı imajı.
+
+Kod, öğrenci ilerlemesi, ders taslakları ve XP şu an tarayıcının `localStorage` alanında saklanır; hesap açma ve cihazlar arası eşitleme yoktur.
 
 ## Yerel geliştirme
 
-Geliştirici bilgisayarında .NET 10 SDK kurulu olmalı. Python derslerini yerelde çalıştırmak için Python 3 de kurulu ve `PATH` içinde olmalı. Proje klasöründe `dotnet run` komutunu çalıştırıp terminalde gösterilen yerel adresi aç.
-
-## Web sitesinde yayınlama
-
-Son kullanıcıların .NET veya Python kurması gerekmez. Web uygulaması Render'da çalışır; ders kodları her istek için açılan, ağ erişimi kapalı ve kısa süreli Render Sandbox içinde yürütülür.
-
-Bu proje için `Dockerfile` ve `.dockerignore` hazırlandı. Docker destekleyen bir sunucuya ya da uygulama platformuna proje klasörünü gönderip Dockerfile ile dağıtım seçilebilir. Uygulama `PORT` ortam değişkenini dinler; `GET /saglik` sağlık kontrolü için kullanılabilir.
-
-### Yerelde container olarak çalıştırma
-
-```sh
-docker build -t kod-akademisi .
-docker run --rm -p 8080:10000 kod-akademisi
-```
-
-Sonra `http://localhost:8080` adresini aç.
-
-Render için kök dizinde `render.yaml` bulunuyor. GitHub deposunu Render'da **Blueprint** olarak bağla; servisin ilk dağıtımında `CODE_RUNNER_MODE=disabled` kalır.
-
-### Render Sandbox kurulumu
-
-1. Render'da bir **Sandbox Group** oluştur.
-2. Bu depodaki `Publish isolated code runner` GitHub Action'ını çalıştır. İş akışı `ghcr.io/hbasturk225-gif/kodlaogren-runner:latest` imajını yayınlar. GitHub Packages ayarlarından imajı **Public** yap ki Render imajı çekebilsin.
-3. Runner imajını Render Sandbox Group'a `ghcr.io/hbasturk225-gif/kodlaogren-runner:latest` adresiyle aktar ve imaj adını `kod-akademisi-runner` ver.
-4. Render web servisinin ortam değişkenlerinde `RENDER_API_KEY`, `RENDER_WORKSPACE_ID` ve `RENDER_SANDBOX_GROUP_ID` değerlerini ayarla. Anahtarı yalnızca Sandbox lifecycle ve execution/file transfer izinleriyle oluştur; anahtarı GitHub'a veya koda koyma.
-5. `RENDER_SANDBOX_IMAGE=kod-akademisi-runner` olduğundan emin ol ve son olarak `CODE_RUNNER_MODE=render` yap.
-
-Kod çalıştırma her defasında 1 CPU / 2 GB RAM kullanan yeni bir sandbox açar; ağ erişimi kapalıdır, komut 8 saniye ile sınırlandırılır, çıktı 20.000 karakterde kesilir ve sandbox işlem sonunda kapatılır. Render Sandbox herkese açık betadadır ve kullanıma göre ücretlidir. Güncel fiyatlar Render'ın [Sandbox fiyatlandırma sayfasında](https://render.com/docs/sandboxes-limits) yer alır. Kurulum tamamlanana kadar kod çalıştırma kapalı kalır.
-
-`CODE_RUNNER_MODE=local` sadece kendi geliştirme bilgisayarında kullanılmalıdır; uygulama sürecinde verilen kodu yürütür. Production varsayılanı `disabled` durumundadır.
+Yerelde ASP.NET Core sürümünü çalıştırmak için .NET 10 SDK gerekir. Python derslerini yerelde çalıştırmak için Python 3 de kurulu ve `PATH` içinde olmalı. Proje klasöründe `dotnet run` çalıştırıp terminalde gösterilen adresi aç. Yerel kullanımda `CODE_RUNNER_MODE=local` seçeneği kullanılabilir; bu mod yalnızca geliştirici bilgisayarı içindir.
 
 ## Proje yapısı
 
-- `Program.cs`: Web sunucusu, ders kodu analizi ve çalıştırıcı yönlendirmesi.
-- `render_sandbox.py`: Render Sandbox oluşturma, dosya aktarımı, kod çalıştırma ve kaynakları kapatma.
-- `sandbox-runner/`: Render'ın özel sandbox imajında C# ve Python çalıştırma ortamı.
-- `wwwroot/index.html`: Ekranların yapısı.
-- `wwwroot/css/site.css`: Uygulamanın görünümü ve mobil düzeni.
+- `Program.cs`: Yerel ASP.NET Core sunucusu ve yerel kod çalıştırma.
+- `api/`: Vercel Function uçları.
+- `vercel.json`: Vercel statik dosya ve API yönlendirmeleri.
+- `sandbox-runner/`: İzole Sandbox için .NET ve Python ortamı.
+- `wwwroot/index.html`: Ekran yapısı.
+- `wwwroot/css/site.css`: Görünüm ve mobil düzen.
 - `wwwroot/js/curriculum.js`: Diller, üniteler ve ders içerikleri.
 - `wwwroot/js/app.js`: Ekran akışı, editör, ders kontrolü, ilerleme ve yerel kayıt.
 
 ## Yeni ders ekleme
 
-`wwwroot/js/curriculum.js` içindeki ilgili dilin `dersler` listesine yeni bir ders nesnesi ekle. Her ders için en azından şu alanları tanımla:
-
-- `dosyaAdi`, `kisaAd`, `baslik`
-- `aciklama`, `gorev`, `baslangicKodu`
-- `beklenenCikti`, `kurallar`, `ipuclar`
-
-Yeni üniteyi başlatan ilk derste `unite` ve `uniteAciklama` alanlarını da ekle. C# ve Python görev kuralları `Program.cs` içindeki `KodKurallari` ve `KurallariDenetle` yapılarıyla birlikte çalışır.
-
-## Öğrenci verileri
-
-XP, tamamlanan dersler, günlük çalışma serisi, ipuçları ve ders kod taslakları tarayıcının `localStorage` alanında tutulur. Oturum açma veya sunucuya eşitleme şu an uygulamada bulunmuyor.
+`wwwroot/js/curriculum.js` içindeki ilgili dilin `dersler` listesine ders nesnesi ekle. Her ders için en az `dosyaAdi`, `kisaAd`, `baslik`, `aciklama`, `gorev`, `baslangicKodu`, `beklenenCikti`, `kurallar` ve `ipuclar` alanlarını tanımla. Yeni üniteyi başlatan ilk derste `unite` ve `uniteAciklama` alanlarını da ekle.
