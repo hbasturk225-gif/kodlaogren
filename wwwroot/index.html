@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kod Akademisi - İnteraktif Yazılım Öğrenme Platformu</title>
+    <link rel="stylesheet" href="css/site.css">
+</head>
+<body>
+
+    <!-- 1. ANA EKRAN: DİL SEÇİM MERKEZİ -->
+    <div id="homeScreen">
+        <div class="top-hud">
+            <div class="hud-left">
+                <div class="brand-lockup">
+                    <span class="brand-mark">KA</span>
+                    <span class="brand-title">Kod Akademisi</span>
+                </div>
+            </div>
+            <div class="hud-stats">
+                <div class="top-stat"><span>KUPA</span><strong id="homeTrophies">0</strong></div>
+                <div class="top-stat"><span>PUAN</span><strong id="homeXp">0</strong></div>
+                <button class="reset-button" onclick="ilerlemeyiSifirla()" title="Tüm ilerlemeyi sıfırla">İlerlemeyi sıfırla</button>
+                <button class="theme-toggle" onclick="temayiDegistir()" aria-label="Temayı değiştir">Koyu tema</button>
+            </div>
+        </div>
+
+        <div class="home-container">
+            <div class="home-hero">
+                <div class="section-kicker">PROGRAMLAMA ÖĞREN</div>
+                <h1>Hangi Yazılım Dilini Öğrenmek İstiyorsun?</h1>
+                <p>Bir dil seç ve kendi hızında adım adım ilerle.</p>
+            </div>
+
+            <section class="study-dashboard" id="studyDashboard" aria-label="Öğrenme özeti"></section>
+
+            <div class="lang-grid" id="langGrid"></div>
+        </div>
+    </div>
+
+    <!-- 2. DUOLINGO TARZI İLERLEME YOLU -->
+    <div id="pathScreen" class="hidden">
+        <div class="top-hud">
+            <div class="hud-left">
+                <button class="back-pill" onclick="anaEkranaDon()"><span aria-hidden="true">‹</span> Diller</button>
+                <span class="topbar-divider"></span>
+                <span class="brand-title" id="pathLangTitle">C# İlerleme Yolu</span>
+            </div>
+            <div class="hud-stats">
+                <div class="top-stat"><span>İPUCU</span><strong id="pathHints">5</strong></div>
+                <div class="top-stat"><span>KUPA</span><strong id="pathTrophies">0</strong></div>
+                <div class="top-stat"><span>PUAN</span><strong id="pathXp">0</strong></div>
+                <button class="theme-toggle" onclick="temayiDegistir()" aria-label="Temayı değiştir">Koyu tema</button>
+            </div>
+        </div>
+
+        <div class="path-scroll">
+            <div class="path-wrapper" id="pathWrapper"></div>
+        </div>
+    </div>
+
+    <!-- 3. KODLAMA ÇALIŞMA EKRANI -->
+    <div id="workspaceScreen" class="hidden">
+        <div class="lesson-pane">
+            <div class="tabs-bar">
+                <div class="tab-group">
+                    <button class="path-return-btn" onclick="yolaDon()">‹ Kursa dön</button>
+                    <div class="tab">
+                        <span class="tab-icon-md">M↓</span>
+                        <span id="tabLessonName">Ders.md</span>
+                    </div>
+                </div>
+            </div>
+            <div class="lesson-content" id="dersIcerigi"></div>
+            <div class="lesson-footer">
+                <button class="vs-btn" id="oncekiBtn" onclick="dersDegistir(-1)">← Önceki</button>
+                <button class="vs-btn primary" id="sonrakiBtn" onclick="dersDegistir(1)" disabled>Sonraki Adım →</button>
+            </div>
+        </div>
+
+        <div class="editor-pane">
+            <div class="tabs-bar">
+                <div class="tab">
+                    <span class="tab-icon-code" id="editorFileBadge">C#</span>
+                    <span id="editorFileName">Program.cs</span>
+                </div>
+                <div class="mini-hud">
+                    <div class="editor-points"><span id="wsXp">0</span> puan</div>
+                    <button class="run-btn" onclick="koduCalistir()">Çalıştır</button>
+                    <button class="theme-toggle" onclick="temayiDegistir()" aria-label="Temayı değiştir">Koyu tema</button>
+                </div>
+            </div>
+
+            <div id="editorContainer">
+                <textarea id="fallbackTextarea" spellcheck="false"></textarea>
+            </div>
+
+            <div class="terminal-pane">
+                <div class="terminal-header">
+                    <div class="terminal-tabs">
+                        <span class="t-tab active">Çıktı & Kod İnceleme</span>
+                        <span class="t-tab" id="problemCountTab">Sorunlar (0)</span>
+                    </div>
+                    <button class="clear-btn" onclick="terminaliTemizle()">Temizle</button>
+                </div>
+                <div class="terminal-body">
+                    <div id="cikti">Kod çıktısı burada görünecek...</div>
+                    <div id="durum"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.45.0/min/vs/loader.min.js"></script>
+    <script src="js/curriculum.js"></script>
+    <script src="js/app.js"></script>
+</body>
+</html>

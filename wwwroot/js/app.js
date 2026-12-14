@@ -1,0 +1,756 @@
+        const mufredat = window.mufredat;
+
+const DURUM_ANAHTARI = "kod_akademisi_durum_v2";
+const GUNLUK_HEDEF = 2;
+let varsayilanDurum = {
+            xp: 0,
+            kupalar: 0,
+            kalanIpucu: 5,
+            tamamlananlar: { csharp: [], python: [] },
+            acilanIpuclari: { csharp: {}, python: {} },
+            kodTaslaklari: {},
+            tamamlanmaTarihleri: {},
+            gunlukSeri: 0,
+            sonCalismaTarihi: null
+        };
+
+        function durumuYukle() {
+            try {
+                const kayit = JSON.parse(localStorage.getItem(DURUM_ANAHTARI) || "null")
+                    || JSON.parse(localStorage.getItem("kod_akademisi_durum_v1") || "null")
+                    || {};
+                return {
+                    ...varsayilanDurum,
+                    ...kayit,
+                    tamamlananlar: { ...varsayilanDurum.tamamlananlar, ...(kayit.tamamlananlar || {}) },
+                    acilanIpuclari: { ...varsayilanDurum.acilanIpuclari, ...(kayit.acilanIpuclari || {}) },
+                    kodTaslaklari: kayit.kodTaslaklari || {},
+                    tamamlanmaTarihleri: kayit.tamamlanmaTarihleri || {},
+                    gunlukSeri: Number.isFinite(kayit.gunlukSeri) ? kayit.gunlukSeri : 0
+                };
+            } catch {
+                return structuredClone(varsayilanDurum);
+            }
+        }
+
+        let durum = durumuYukle();
+        let aktifDilId = "csharp";
+        let aktifDersIndex = 0;
+        let monacoEditor = null;
+        let analizZamanlayici = null;
+        let taslakZamanlayici = null;
+
+        function temaDugmeleriniGuncelle() {
+            const koyu = document.documentElement.dataset.theme === "dark";
+            document.querySelectorAll(".theme-toggle").forEach(btn => {
+                btn.textContent = koyu ? "Açık tema" : "Koyu tema";
+                btn.setAttribute("aria-pressed", String(koyu));
+            });
+        }
+
+        function temayiDegistir() {
+            const yeniTema = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+            document.documentElement.dataset.theme = yeniTema;
+            try { localStorage.setItem("kod_akademisi_tema_v1", yeniTema); } catch { }
+            temaDugmeleriniGuncelle();
+        }
+
+        try {
+            document.documentElement.dataset.theme = localStorage.getItem("kod_akademisi_tema_v1") === "dark" ? "dark" : "light";
+        } catch {
+            document.documentElement.dataset.theme = "light";
+        }
+
+        function durumuKaydet() {
+            localStorage.setItem(DURUM_ANAHTARI, JSON.stringify(durum));
+            hudGuncelle();
+        }
+
+        function bugununTarihi() {
+            const simdi = new Date();
+            return `${simdi.getFullYear()}-${String(simdi.getMonth() + 1).padStart(2, "0")}-${String(simdi.getDate()).padStart(2, "0")}`;
+        }
+
+        function tarihFarki(guncel, onceki) {
+            if (!guncel || !onceki) return Infinity;
+            const [gy, ga, gg] = guncel.split("-").map(Number);
+            const [oy, oa, og] = onceki.split("-").map(Number);
+            return Math.round((Date.UTC(gy, ga - 1, gg) - Date.UTC(oy, oa - 1, og)) / 86400000);
+        }
+
+        function bugunTamamlananDersSayisi() {
+            const bugun = bugununTarihi();
+            return Object.values(durum.tamamlanmaTarihleri).filter(tarih => tarih === bugun).length;
+        }
+
+        function calismaGununuKaydet() {
+            const bugun = bugununTarihi();
+            if (durum.sonCalismaTarihi !== bugun) {
+                durum.gunlukSeri = tarihFarki(bugun, durum.sonCalismaTarihi) === 1
+                    ? (durum.gunlukSeri || 0) + 1
+                    : 1;
+                durum.sonCalismaTarihi = bugun;
+            }
+        }
+
+        function dersTaslakAnahtari(dilId = aktifDilId, dersIndex = aktifDersIndex) {
+            return `${dilId}:${dersIndex}`;
+        }
+
+        function taslagiKaydet() {
+            if (!monacoEditor && !document.getElementById("fallbackTextarea")) return;
+            durum.kodTaslaklari[dersTaslakAnahtari()] = getEditorKodu();
+            clearTimeout(taslakZamanlayici);
+            taslakZamanlayici = setTimeout(() => {
+                try { localStorage.setItem(DURUM_ANAHTARI, JSON.stringify(durum)); } catch { }
+            }, 250);
+        }
+
+        window.addEventListener("pagehide", () => {
+            if (!monacoEditor && !document.getElementById("fallbackTextarea")) return;
+            durum.kodTaslaklari[dersTaslakAnahtari()] = getEditorKodu();
+            try { localStorage.setItem(DURUM_ANAHTARI, JSON.stringify(durum)); } catch { }
+        });
+
+        function metniNormallestir(metin) {
+            return metin
+                .replace(/\r\n/g, "\n")
+                .trim()
+                .toLocaleLowerCase('tr-TR')
+                .replace(/ğ/g, 'g')
+                .replace(/ü/g, 'u')
+                .replace(/ş/g, 's')
+                .replace(/ı/g, 'i')
+                .replace(/i̇/g, 'i')
+                .replace(/ö/g, 'o')
+                .replace(/ç/g, 'c');
+        }
+
+        function hudGuncelle() {
+            document.getElementById("homeXp").innerText = durum.xp;
+            document.getElementById("homeTrophies").innerText = durum.kupalar;
+            document.getElementById("pathXp").innerText = durum.xp;
+            document.getElementById("pathTrophies").innerText = durum.kupalar;
+            document.getElementById("pathHints").innerText = durum.kalanIpucu;
+            document.getElementById("wsXp").innerText = durum.xp;
+        }
+
+        function ekraniGoster(ekranId) {
+            document.getElementById("homeScreen").classList.add("hidden");
+            document.getElementById("pathScreen").classList.add("hidden");
+            document.getElementById("workspaceScreen").classList.add("hidden");
+            document.getElementById(ekranId).classList.remove("hidden");
+        }
+
+        function anaEkranaDon() {
+            anaEkraniCiz();
+            ekraniGoster("homeScreen");
+        }
+
+        function yolaDon() {
+            yoluCiz();
+            ekraniGoster("pathScreen");
+        }
+
+        function diliSec(dilId) {
+            const dil = mufredat[dilId];
+            if (!dil || !dil.aktif) return;
+            aktifDilId = dilId;
+            durum.sonSecilenDil = dilId;
+            durumuKaydet();
+            yoluCiz();
+            ekraniGoster("pathScreen");
+        }
+
+        function siradakiDers(dilId) {
+            const dil = mufredat[dilId];
+            if (!dil || !dil.aktif) return null;
+            const bitenler = durum.tamamlananlar[dilId] || [];
+            const index = dil.dersler.findIndex((_, i) => !bitenler.includes(i));
+            return index < 0 ? null : { dil, index, ders: dil.dersler[index] };
+        }
+
+        function ogrenmeyeDevamEt() {
+            const tercihEdilen = siradakiDers(durum.sonSecilenDil);
+            const sonraki = tercihEdilen
+                || Object.keys(mufredat).map(siradakiDers).find(Boolean);
+            if (!sonraki) {
+                diliSec(durum.sonSecilenDil || "csharp");
+                return;
+            }
+            aktifDilId = sonraki.dil.id;
+            aktifDersIndex = sonraki.index;
+            durum.sonSecilenDil = aktifDilId;
+            durumuKaydet();
+            ekraniGoster("workspaceScreen");
+            dersiYukle();
+        }
+
+        function ogrenmeOzetiniCiz() {
+            const aktifDiller = Object.values(mufredat).filter(dil => dil.aktif);
+            const toplamDers = aktifDiller.reduce((toplam, dil) => toplam + dil.dersler.length, 0);
+            const tamamlananDers = aktifDiller.reduce((toplam, dil) => toplam + (durum.tamamlananlar[dil.id] || []).length, 0);
+            const gunlukIlerleme = Math.min(bugunTamamlananDersSayisi(), GUNLUK_HEDEF);
+            const seriDevamEdiyor = tarihFarki(bugununTarihi(), durum.sonCalismaTarihi) <= 1;
+            const sonraki = siradakiDers(durum.sonSecilenDil) || aktifDiller.map(dil => siradakiDers(dil.id)).find(Boolean);
+            const dashboard = document.getElementById("studyDashboard");
+
+            dashboard.innerHTML = `
+                <div class="dashboard-next">
+                    <div class="dashboard-eyebrow">ÖĞRENME PLANI</div>
+                    <h2>${sonraki ? "Kaldığın yerden devam et" : "Harika iş, tüm dersleri tamamladın!"}</h2>
+                    <p>${sonraki ? `${sonraki.dil.ad} · ${sonraki.ders.baslik}` : "Yeni bir dil seçerek öğrenmeye devam edebilirsin."}</p>
+                    <button class="dashboard-continue" onclick="ogrenmeyeDevamEt()">${sonraki ? "Derse devam et →" : "Ders yolunu aç →"}</button>
+                </div>
+                <div class="dashboard-metrics">
+                    <div class="dashboard-metric"><span>ÇALIŞMA SERİSİ</span><strong>${seriDevamEdiyor ? durum.gunlukSeri : 0} gün</strong></div>
+                    <div class="dashboard-metric"><span>TAMAMLANAN DERS</span><strong>${tamamlananDers} / ${toplamDers}</strong></div>
+                    <div class="dashboard-goal">
+                        <div><span>Bugünkü hedef</span><strong>${gunlukIlerleme} / ${GUNLUK_HEDEF} ders</strong></div>
+                        <div class="goal-track"><span style="width:${Math.round((gunlukIlerleme / GUNLUK_HEDEF) * 100)}%"></span></div>
+                    </div>
+                </div>`;
+        }
+
+        function anaEkraniCiz() {
+            hudGuncelle();
+            ogrenmeOzetiniCiz();
+            const grid = document.getElementById("langGrid");
+            let html = "";
+
+            Object.values(mufredat).forEach(dil => {
+                if (dil.aktif) {
+                    const toplam = dil.dersler.length;
+                    const biten = (durum.tamamlananlar[dil.id] || []).length;
+                    const yuzde = Math.round((biten / toplam) * 100);
+
+                    html += `
+                        <div class="lang-card" onclick="diliSec('${dil.id}')">
+                            <div>
+                                <div class="lang-top">
+                                    <div class="lang-badge ${dil.rozetSinifi}">${dil.rozet}</div>
+                                    <span class="status-tag tag-active">Aktif Müfredat</span>
+                                </div>
+                                <h2>${dil.ad}</h2>
+                                <p>${dil.aciklama}</p>
+                            </div>
+                            <div>
+                                <div class="progress-wrap">
+                                    <div class="progress-labels">
+                                        <span>İlerleme: ${biten} / ${toplam} Adım</span>
+                                        <span>%${yuzde}</span>
+                                    </div>
+                                    <div class="progress-bar-bg">
+                                        <div class="progress-bar-fill" style="width: ${yuzde}%"></div>
+                                    </div>
+                                </div>
+                                <button class="start-lang-btn">${biten > 0 ? 'Yola Devam Et →' : 'Öğrenmeye Başla →'}</button>
+                            </div>
+                        </div>
+                    `;
+                } else {
+                    html += `
+                        <div class="lang-card locked">
+                            <div>
+                                <div class="lang-top">
+                                    <div class="lang-badge ${dil.rozetSinifi}">${dil.rozet}</div>
+                                    <span class="status-tag tag-soon">Yakında Eklenecek</span>
+                                </div>
+                                <h2>${dil.ad}</h2>
+                                <p>${dil.aciklama}</p>
+                            </div>
+                            <div>
+                                <button class="start-lang-btn" disabled>🔒 Yakında Açılacak</button>
+                            </div>
+                        </div>
+                    `;
+                }
+            });
+
+            grid.innerHTML = html;
+        }
+
+        function yoluCiz() {
+            hudGuncelle();
+            const dil = mufredat[aktifDilId];
+            const tamamlananListesi = durum.tamamlananlar[aktifDilId] || [];
+            document.getElementById("pathLangTitle").innerText = `${dil.ad} İlerleme Yolu`;
+
+            let siradakiIndex = 0;
+            while (tamamlananListesi.includes(siradakiIndex) && siradakiIndex < dil.dersler.length - 1) {
+                siradakiIndex++;
+            }
+
+            const wrapper = document.getElementById("pathWrapper");
+            let html = "";
+
+            dil.dersler.forEach((ders, idx) => {
+                if (ders.unite) {
+                    const projeSinifi = ders.projeMi ? "project-unit" : "";
+                    html += `
+                        <div class="unit-banner ${projeSinifi}">
+                            <div>
+                                <h3>${ders.unite}</h3>
+                                <p>${ders.uniteAciklama}</p>
+                            </div>
+                            <span class="unit-type">${ders.projeMi ? 'PROJE' : 'ÜNİTE'}</span>
+                        </div>
+                    `;
+                }
+
+                const tamamlandi = tamamlananListesi.includes(idx);
+                const suAnki = !tamamlandi && idx === siradakiIndex;
+                const kilitli = !tamamlandi && idx > siradakiIndex;
+
+                let durumSinifi = "node-locked";
+                let ikon = "—";
+
+                if (tamamlandi) {
+                    durumSinifi = "node-completed";
+                    ikon = "✓";
+                } else if (suAnki) {
+                    durumSinifi = "node-current";
+                    ikon = idx + 1;
+                }
+
+                if (ders.projeMi) durumSinifi += " node-project";
+
+                const balonHtml = suAnki ? `<div class="start-bubble">SIRADAKİ</div>` : "";
+                const tiklama = kilitli ? "" : `onclick="derseBasla(${idx})"`;
+
+                html += `
+                    <div class="path-node-row">
+                        <button class="node-btn ${durumSinifi}" ${tiklama} title="${kilitli ? 'Önceki adımı tamamla' : ders.baslik}">
+                            ${ikon}
+                        </button>
+                        <div class="node-label">${ders.kisaAd}</div>
+                        ${balonHtml}
+                    </div>
+                `;
+            });
+
+            wrapper.innerHTML = html;
+        }
+
+        function derseBasla(index) {
+            aktifDersIndex = index;
+            ekraniGoster("workspaceScreen");
+            dersiYukle();
+        }
+
+        function kodOnerileriniKaydet(monaco) {
+            monaco.languages.registerCompletionItemProvider("csharp", {
+                triggerCharacters: ["."],
+                provideCompletionItems: function (model, position) {
+                    const textUntilPosition = model.getValueInRange({
+                        startLineNumber: position.lineNumber, startColumn: 1,
+                        endLineNumber: position.lineNumber, endColumn: position.column
+                    });
+                    const word = model.getWordUntilPosition(position);
+                    const range = {
+                        startLineNumber: position.lineNumber, endLineNumber: position.lineNumber,
+                        startColumn: word.startColumn, endColumn: word.endColumn
+                    };
+                    const K = monaco.languages.CompletionItemKind;
+                    const Snippet = monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet;
+
+                    const dotMatch = textUntilPosition.match(/([a-zA-Z_]\w*)\.\w*$/);
+                    if (dotMatch) {
+                        const prefix = dotMatch[1];
+                        if (prefix === "Console") {
+                            return {
+                                suggestions: [
+                                    { label: "WriteLine", kind: K.Method, insertText: "WriteLine($0);", insertTextRules: Snippet, detail: "Console.WriteLine()", range },
+                                    { label: "Write", kind: K.Method, insertText: "Write($0);", insertTextRules: Snippet, detail: "Console.Write()", range }
+                                ]
+                            };
+                        }
+                        if (prefix === "Convert") {
+                            return {
+                                suggestions: [
+                                    { label: "ToInt32", kind: K.Method, insertText: "ToInt32($1)", insertTextRules: Snippet, detail: "Convert.ToInt32()", range },
+                                    { label: "ToDouble", kind: K.Method, insertText: "ToDouble($1)", insertTextRules: Snippet, detail: "Convert.ToDouble()", range }
+                                ]
+                            };
+                        }
+                        return {
+                            suggestions: [
+                                { label: "Length", kind: K.Property, insertText: "Length", detail: "Dizi/Metin uzunluğu", range },
+                                { label: "Count", kind: K.Property, insertText: "Count", detail: "Liste eleman sayısı", range },
+                                { label: "Add", kind: K.Method, insertText: "Add($1);", insertTextRules: Snippet, detail: "Listeye ekle", range },
+                                { label: "ToUpper", kind: K.Method, insertText: "ToUpper()", detail: "Büyük harfe çevir", range },
+                                { label: "ToLower", kind: K.Method, insertText: "ToLower()", detail: "Küçük harfe çevir", range }
+                            ]
+                        };
+                    }
+
+                    const oneriler = [
+                        { label: "cw", kind: K.Snippet, insertText: "Console.WriteLine($0);", insertTextRules: Snippet, detail: "Console.WriteLine()", range },
+                        { label: "for", kind: K.Snippet, insertText: "for (int i = 0; i < $1; i++)\n{\n\t$0\n}", insertTextRules: Snippet, detail: "for döngüsü", range },
+                        { label: "foreach", kind: K.Snippet, insertText: "foreach (var $1 in $2)\n{\n\t$0\n}", insertTextRules: Snippet, detail: "foreach döngüsü", range },
+                        { label: "if", kind: K.Snippet, insertText: "if ($1)\n{\n\t$0\n}", insertTextRules: Snippet, detail: "if koşulu", range },
+                        { label: "ifelse", kind: K.Snippet, insertText: "if ($1)\n{\n\t$2\n}\nelse\n{\n\t$0\n}", insertTextRules: Snippet, detail: "if-else bloğu", range },
+                        { label: "while", kind: K.Snippet, insertText: "while ($1)\n{\n\t$0\n}", insertTextRules: Snippet, detail: "while döngüsü", range },
+                        { label: "Console", kind: K.Class, insertText: "Console", range },
+                        { label: "Convert", kind: K.Class, insertText: "Convert", range },
+                        { label: "List", kind: K.Class, insertText: "List<$1>", insertTextRules: Snippet, range },
+                        { label: "int", kind: K.Keyword, insertText: "int ", range },
+                        { label: "string", kind: K.Keyword, insertText: "string ", range },
+                        { label: "double", kind: K.Keyword, insertText: "double ", range },
+                        { label: "bool", kind: K.Keyword, insertText: "bool ", range },
+                        { label: "else", kind: K.Keyword, insertText: "else\n{\n\t$0\n}", insertTextRules: Snippet, range },
+                        { label: "return", kind: K.Keyword, insertText: "return ", range }
+                    ];
+
+                    const tamKod = model.getValue();
+                    const varRegex = /\b(?:int|string|double|bool|char|var|Araba)\s+([a-zA-Z_]\w*)/g;
+                    const eklenen = new Set();
+                    let m;
+                    while ((m = varRegex.exec(tamKod)) !== null) {
+                        if (!eklenen.has(m[1])) {
+                            eklenen.add(m[1]);
+                            oneriler.push({ label: m[1], kind: K.Variable, insertText: m[1], detail: "Değişken", range });
+                        }
+                    }
+                    return { suggestions: oneriler };
+                }
+            });
+
+            monaco.languages.registerCompletionItemProvider("python", {
+                triggerCharacters: ["."],
+                provideCompletionItems: function (model, position) {
+                    const textUntilPosition = model.getValueInRange({
+                        startLineNumber: position.lineNumber, startColumn: 1,
+                        endLineNumber: position.lineNumber, endColumn: position.column
+                    });
+                    const word = model.getWordUntilPosition(position);
+                    const range = {
+                        startLineNumber: position.lineNumber, endLineNumber: position.lineNumber,
+                        startColumn: word.startColumn, endColumn: word.endColumn
+                    };
+                    const K = monaco.languages.CompletionItemKind;
+                    const Snippet = monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet;
+
+                    if (/\.\w*$/.test(textUntilPosition)) {
+                        return {
+                            suggestions: [
+                                { label: "append", kind: K.Method, insertText: "append($1)", insertTextRules: Snippet, detail: "Listeye eleman ekler", range },
+                                { label: "upper", kind: K.Method, insertText: "upper()", detail: "Metni BÜYÜK harfe çevirir", range },
+                                { label: "lower", kind: K.Method, insertText: "lower()", detail: "Metni küçük harfe çevirir", range },
+                                { label: "strip", kind: K.Method, insertText: "strip()", detail: "Baştaki ve sondaki boşlukları siler", range },
+                                { label: "replace", kind: K.Method, insertText: "replace($1, $2)", insertTextRules: Snippet, detail: "Metin değiştirir", range }
+                            ]
+                        };
+                    }
+
+                    const oneriler = [
+                        { label: "print", kind: K.Function, insertText: "print($0)", insertTextRules: Snippet, detail: "Ekrana yazdırır", range },
+                        { label: "range", kind: K.Function, insertText: "range($1, $2)", insertTextRules: Snippet, detail: "Sayı aralığı üretir", range },
+                        { label: "len", kind: K.Function, insertText: "len($1)", insertTextRules: Snippet, detail: "Uzunluk / eleman sayısı", range },
+                        { label: "sum", kind: K.Function, insertText: "sum($1)", insertTextRules: Snippet, detail: "Liste elemanlarını toplar", range },
+                        { label: "int", kind: K.Function, insertText: "int($1)", insertTextRules: Snippet, detail: "Tam sayıya dönüştürür", range },
+                        { label: "str", kind: K.Function, insertText: "str($1)", insertTextRules: Snippet, detail: "Metne dönüştürür", range },
+                        { label: "float", kind: K.Function, insertText: "float($1)", insertTextRules: Snippet, detail: "Ondalıklı sayıya dönüştürür", range },
+                        { label: "for", kind: K.Snippet, insertText: "for ${1:i} in ${2:range(5)}:\n\t$0", insertTextRules: Snippet, detail: "for döngüsü", range },
+                        { label: "while", kind: K.Snippet, insertText: "while ${1:kosul}:\n\t$0", insertTextRules: Snippet, detail: "while döngüsü", range },
+                        { label: "if", kind: K.Snippet, insertText: "if ${1:kosul}:\n\t$0", insertTextRules: Snippet, detail: "if koşulu", range },
+                        { label: "ifelse", kind: K.Snippet, insertText: "if ${1:kosul}:\n\t$2\nelse:\n\t$0", insertTextRules: Snippet, detail: "if-else bloğu", range },
+                        { label: "elif", kind: K.Snippet, insertText: "elif ${1:kosul}:\n\t$0", insertTextRules: Snippet, detail: "elif koşulu", range },
+                        { label: "def", kind: K.Snippet, insertText: "def ${1:fonksiyon_adi}(${2:parametre}):\n\t$0", insertTextRules: Snippet, detail: "Fonksiyon tanımla", range },
+                        { label: "class", kind: K.Snippet, insertText: "class ${1:SinifAdi}:\n\t$0", insertTextRules: Snippet, detail: "Sınıf tanımla", range },
+                        { label: "return", kind: K.Keyword, insertText: "return ", range },
+                        { label: "True", kind: K.Keyword, insertText: "True", range },
+                        { label: "False", kind: K.Keyword, insertText: "False", range }
+                    ];
+
+                    const tamKod = model.getValue();
+                    const varRegex = /^([a-zA-Z_]\w*)\s*=/gm;
+                    const eklenen = new Set();
+                    let m;
+                    while ((m = varRegex.exec(tamKod)) !== null) {
+                        if (!eklenen.has(m[1])) {
+                            eklenen.add(m[1]);
+                            oneriler.push({ label: m[1], kind: K.Variable, insertText: m[1], detail: "Değişken", range });
+                        }
+                    }
+                    return { suggestions: oneriler };
+                }
+            });
+        }
+
+        async function canliHataKontrolu() {
+            if (!monacoEditor) return;
+            try {
+                const yanit = await fetch("/analiz", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ kod: monacoEditor.getValue(), dil: aktifDilId })
+                });
+                if (!yanit.ok) return;
+                const hatalar = await yanit.json();
+                const markers = hatalar.map(h => ({
+                    severity: monaco.MarkerSeverity.Error,
+                    startLineNumber: h.baslangicSatir,
+                    startColumn: h.baslangicSutun,
+                    endLineNumber: h.bitisSatir,
+                    endColumn: h.bitisSutun,
+                    message: h.mesaj
+                }));
+                monaco.editor.setModelMarkers(monacoEditor.getModel(), "kod_analiz", markers);
+                document.getElementById("problemCountTab").innerText = `Sorunlar (${hatalar.length})`;
+            } catch (e) { }
+        }
+
+        if (typeof require !== "undefined") {
+            require.config({ paths: { vs: "https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.45.0/min/vs" } });
+            require(["vs/editor/editor.main"], function () {
+                kodOnerileriniKaydet(monaco);
+
+                const container = document.getElementById("editorContainer");
+                container.innerHTML = "";
+                monacoEditor = monaco.editor.create(container, {
+                    value: "",
+                    language: "csharp",
+                    theme: "vs-dark",
+                    fontSize: 15,
+                    fontFamily: "Consolas, 'Courier New', monospace",
+                    automaticLayout: true,
+                    minimap: { enabled: true },
+                    scrollBeyondLastLine: false,
+                    padding: { top: 14 },
+                    quickSuggestions: { other: true, comments: false, strings: false },
+                    suggestOnTriggerCharacters: true,
+                    snippetSuggestions: "top",
+                    tabCompletion: "on",
+                    wordBasedSuggestions: "off"
+                });
+
+                monacoEditor.onDidChangeModelContent(() => {
+                    taslagiKaydet();
+                    clearTimeout(analizZamanlayici);
+                    analizZamanlayici = setTimeout(canliHataKontrolu, 650);
+                });
+
+                monacoEditor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, function () {
+                    koduCalistir();
+                });
+            });
+        }
+
+        function getEditorKodu() {
+            return monacoEditor ? monacoEditor.getValue() : document.getElementById("fallbackTextarea").value;
+        }
+
+        function setEditorKodu(kod, monacoDil) {
+            if (monacoEditor) {
+                const model = monacoEditor.getModel();
+                monaco.editor.setModelLanguage(model, monacoDil);
+                monacoEditor.setValue(kod);
+            } else {
+                document.getElementById("fallbackTextarea").value = kod;
+            }
+        }
+
+        document.getElementById("fallbackTextarea").addEventListener("input", taslagiKaydet);
+
+        function terminaliTemizle() {
+            const ciktiDiv = document.getElementById("cikti");
+            ciktiDiv.innerText = "";
+            ciktiDiv.classList.remove("cikti-hata");
+            document.getElementById("durum").innerHTML = "";
+        }
+
+        function ipucuKullan() {
+            if (!durum.acilanIpuclari[aktifDilId]) durum.acilanIpuclari[aktifDilId] = {};
+            const dersKullanilan = durum.acilanIpuclari[aktifDilId][aktifDersIndex] || 0;
+
+            if (dersKullanilan >= 2 || durum.kalanIpucu <= 0) return;
+
+            durum.acilanIpuclari[aktifDilId][aktifDersIndex] = dersKullanilan + 1;
+            durum.kalanIpucu--;
+            durumuKaydet();
+            ipucuArayuzunuGuncelle();
+        }
+
+        function ipucuArayuzunuGuncelle() {
+            const dil = mufredat[aktifDilId];
+            const ders = dil.dersler[aktifDersIndex];
+            const dilIpuclari = durum.acilanIpuclari[aktifDilId] || {};
+            const dersKullanilan = dilIpuclari[aktifDersIndex] || 0;
+
+            const btn = document.getElementById("ipucuBtn");
+            const listDiv = document.getElementById("ipucuListesi");
+            if (!btn || !listDiv) return;
+
+            if (dersKullanilan >= 2) {
+                btn.disabled = true;
+                btn.innerText = `İpuçları açıldı (2/2)`;
+            } else if (durum.kalanIpucu <= 0) {
+                btn.disabled = true;
+                btn.innerText = `İpucu hakkın bitti (0/5)`;
+            } else {
+                btn.disabled = false;
+                btn.innerText = `İpucu göster (${dersKullanilan}/2 · kalan ${durum.kalanIpucu})`;
+            }
+
+            let html = "";
+            for (let i = 0; i < dersKullanilan; i++) {
+                html += `<div class="hint-item"><strong>İpucu ${i + 1}:</strong> ${ders.ipuclar[i]}</div>`;
+            }
+            listDiv.innerHTML = html;
+        }
+
+        function dersiYukle() {
+            const dil = mufredat[aktifDilId];
+            const ders = dil.dersler[aktifDersIndex];
+            const tamamlananListesi = durum.tamamlananlar[aktifDilId] || [];
+            const uniteDersi = [...dil.dersler.slice(0, aktifDersIndex + 1)].reverse().find(adim => adim.unite);
+            const uniteAdi = uniteDersi?.unite || `${dil.ad} Öğrenme Yolu`;
+            const seviye = aktifDersIndex < 4 ? "Başlangıç" : aktifDersIndex < 11 ? "Temel" : "Uygulama";
+            const tahminiDakika = Math.max(6, Math.min(18, Math.round((ders.aciklama.length + ders.gorev.length) / 110)));
+
+            document.getElementById("tabLessonName").innerText = ders.dosyaAdi;
+            document.getElementById("editorFileBadge").innerText = dil.rozet;
+            document.getElementById("editorFileName").innerText = ders.dosyaAdi;
+
+            document.getElementById("dersIcerigi").innerHTML = `
+                <div class="lesson-meta-row">
+                    <span class="lesson-unit-tag">${uniteAdi}</span>
+                    <span>Seviye: ${seviye}</span>
+                    <span>⏱ ${tahminiDakika} dk</span>
+                    <span>${aktifDersIndex + 1} / ${dil.dersler.length}</span>
+                </div>
+                <h1>${ders.baslik}</h1>
+                <div class="lesson-objective">
+                    <strong>Bu dersin hedefi</strong>
+                    <p>${ders.baslik.replace(/^Ders \d+:\s*/, "")} konusunu öğrenip küçük bir kod göreviyle uygulamak.</p>
+                </div>
+                ${ders.aciklama}
+                <div class="learning-steps" aria-label="Ders adımları">
+                    <span><b>1</b> Konuyu oku</span><span><b>2</b> Görevi çöz</span><span><b>3</b> Çıktını kontrol et</span>
+                </div>
+                <div class="task-card">
+                    <h3>
+                        <span>Sıra sende</span>
+                        <span class="inspect-badge">Kod kontrolü açık</span>
+                    </h3>
+                    <p style="margin-bottom:0">${ders.gorev}</p>
+                    <div class="hint-area">
+                        <button class="hint-btn" id="ipucuBtn" onclick="ipucuKullan()">İpucu göster</button>
+                        <div class="hint-list" id="ipucuListesi"></div>
+                    </div>
+                </div>
+            `;
+
+            ipucuArayuzunuGuncelle();
+            const taslak = durum.kodTaslaklari[dersTaslakAnahtari()];
+            setEditorKodu(taslak ?? ders.baslangicKodu, dil.monacoDil);
+
+            const ciktiDiv = document.getElementById("cikti");
+            ciktiDiv.innerText = "Kod çıktısı burada görünecek...";
+            ciktiDiv.classList.remove("cikti-hata");
+            document.getElementById("durum").innerHTML = "";
+            document.getElementById("problemCountTab").innerText = "Sorunlar (0)";
+
+            document.getElementById("oncekiBtn").disabled = aktifDersIndex === 0;
+            document.getElementById("sonrakiBtn").disabled = !tamamlananListesi.includes(aktifDersIndex) || aktifDersIndex === dil.dersler.length - 1;
+            setTimeout(canliHataKontrolu, 300);
+        }
+
+        function dersDegistir(yon) {
+            aktifDersIndex += yon;
+            dersiYukle();
+        }
+
+        async function koduCalistir() {
+            const kod = getEditorKodu();
+            const ciktiDiv = document.getElementById("cikti");
+            const durumDiv = document.getElementById("durum");
+            const dil = mufredat[aktifDilId];
+            const ders = dil.dersler[aktifDersIndex];
+
+            ciktiDiv.classList.remove("cikti-hata");
+            ciktiDiv.innerText = "Çalıştırılıyor ve kod inceleniyor...";
+            durumDiv.innerHTML = "";
+
+            try {
+                const yanit = await fetch("/calistir", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ kod: kod, dil: aktifDilId, kurallar: ders.kurallar || null })
+                });
+
+                const veri = await yanit.json();
+                ciktiDiv.innerText = veri.cikti;
+
+                if (!veri.basarili) {
+                    ciktiDiv.classList.add("cikti-hata");
+                    document.getElementById("problemCountTab").innerText = "Sorunlar (1)";
+                    return;
+                }
+
+                document.getElementById("problemCountTab").innerText = "Sorunlar (0)";
+
+                const kullaniciCiktisi = metniNormallestir(veri.cikti);
+                const hedefCikti = metniNormallestir(ders.beklenenCikti);
+
+                if (kullaniciCiktisi !== hedefCikti) {
+                    durumDiv.innerHTML = `<div class="msg-err">Kod çalıştı ancak çıktısı görevde istenen sonuçla eşleşmiyor. Tekrar dene.</div>`;
+                    return;
+                }
+
+                // Çıktı doğruysa şimdi Kod İnceleme sonucunu kontrol et
+                if (veri.incelemeHatasi) {
+                    durumDiv.innerHTML = `<div class="msg-warn"><strong>Kod yapısı görev kurallarına uymuyor.</strong><br>${veri.incelemeHatasi}</div>`;
+                    return;
+                }
+
+                if (!durum.tamamlananlar[aktifDilId]) durum.tamamlananlar[aktifDilId] = [];
+                let odulMesaji = "";
+
+                if (!durum.tamamlananlar[aktifDilId].includes(aktifDersIndex)) {
+                    durum.tamamlananlar[aktifDilId].push(aktifDersIndex);
+                    durum.tamamlanmaTarihleri[dersTaslakAnahtari()] = bugununTarihi();
+                    calismaGununuKaydet();
+                    if (ders.projeMi) {
+                        durum.xp += 150;
+                        durum.kupalar += 1;
+                        odulMesaji = " (+150 puan ve 1 kupa)";
+                    } else {
+                        durum.xp += 50;
+                        odulMesaji = " (+50 puan)";
+                    }
+                    durumuKaydet();
+                }
+
+                durumDiv.innerHTML = `<div class="msg-ok">Doğru. Çıktı ve kod yapısı kontrol edildi.${odulMesaji}</div>`;
+                if (aktifDersIndex < dil.dersler.length - 1) {
+                    document.getElementById("sonrakiBtn").disabled = false;
+                } else {
+                    durumDiv.innerHTML += `<div class="msg-ok">${dil.ad} öğrenme yolunu tamamladın.</div>`;
+                }
+            } catch (err) {
+                ciktiDiv.innerText = "Sunucuya bağlanılamadı. Terminalde 'dotnet run' komutunun çalıştığından emin ol.";
+            }
+        }
+
+        function ilerlemeyiSifirla() {
+            if (!confirm("Tüm dillerdeki ilerlemen, puanların, kupaların ve ipucu hakların sıfırlansın mı?")) return;
+            durum = {
+                xp: 0,
+                kupalar: 0,
+                kalanIpucu: 5,
+                tamamlananlar: { csharp: [], python: [] },
+                acilanIpuclari: { csharp: {}, python: {} },
+                kodTaslaklari: {},
+                tamamlanmaTarihleri: {},
+                gunlukSeri: 0,
+                sonCalismaTarihi: null
+            };
+            durumuKaydet();
+            anaEkranaDon();
+        }
+
+        temaDugmeleriniGuncelle();
+        anaEkraniCiz();
+
