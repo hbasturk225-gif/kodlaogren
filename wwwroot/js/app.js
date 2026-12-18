@@ -836,22 +836,26 @@ let varsayilanDurum = {
                     return;
                 }
 
-                document.getElementById("problemCountTab").innerText = "Sorunlar (0)";
-
                 const kullaniciCiktisi = metniNormallestir(veri.cikti);
                 const hedefCikti = metniNormallestir(ders.beklenenCikti);
+                const ciktiDogru = kullaniciCiktisi === hedefCikti;
+                const yapiDogru = !veri.incelemeHatasi;
+                const sorunSayisi = Number(!ciktiDogru) + Number(!yapiDogru);
+                document.getElementById("problemCountTab").innerText = `Sorunlar (${sorunSayisi})`;
 
-                if (kullaniciCiktisi !== hedefCikti) {
-                    testRaporunuCiz({ calisma: true, cikti: false, yapi: !veri.incelemeHatasi });
+                if (!ciktiDogru) {
+                    testRaporunuCiz({ calisma: true, cikti: false, yapi: yapiDogru });
+                    if (veri.incelemeHatasi) durumDiv.innerHTML += `<div class="msg-warn">${veri.incelemeHatasi}</div>`;
                     return;
                 }
 
-                // Çıktı doğruysa şimdi Kod İnceleme sonucunu kontrol et
                 if (veri.incelemeHatasi) {
                     testRaporunuCiz({ calisma: true, cikti: true, yapi: false });
                     durumDiv.innerHTML += `<div class="msg-warn">${veri.incelemeHatasi}</div>`;
                     return;
                 }
+
+                document.getElementById("problemCountTab").innerText = "Sorunlar (0)";
 
                 if (!durum.tamamlananlar[aktifDilId]) durum.tamamlananlar[aktifDilId] = [];
                 let odulMesaji = "";

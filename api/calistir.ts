@@ -25,9 +25,24 @@ const MAX_OUTPUT_BYTES = 20_000;
 
 function stripLiteralsAndComments(code: string, language: string): string {
   const pattern = language === "python"
-    ? /("""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|#.*$)/gm
-    : /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\/\/.*$|\/\*[\s\S]*?\*\//gm;
-  return code.replace(pattern, match => match.replace(/[^\r\n]/g, " "));
+    ? /(?:(?:[fF][rR]?|[rR][fF])("""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|("""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|#.*$)/gm
+    : /(\$@"(?:""|[^"])*"|@\$"(?:""|[^"])*"|\$"(?:\\.|[^"\\])*"|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\/\/.*$|\/\*[\s\S]*?\*\/)/gm;
+
+  return code.replace(pattern, (match, interpolatedString) => {
+    const masked = match.replace(/[^\r\n]/g, " ");
+    if (!interpolatedString) return masked;
+
+    const expressionPattern = /(?<!\{)\{([^{}]+)\}(?!\})/g;
+    let result = masked;
+    const offset = match.indexOf(interpolatedString);
+    const expressions = [...interpolatedString.matchAll(expressionPattern)];
+    for (const expression of expressions.reverse()) {
+      const start = offset + expression.index + 1;
+      const end = start + expression[1].length;
+      result = result.slice(0, start) + expression[1] + result.slice(end);
+    }
+    return result;
+  });
 }
 
 function checkRules(code: string, language: string, rules?: Rules | null): string | null {
