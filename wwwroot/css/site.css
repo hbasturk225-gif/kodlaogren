@@ -640,6 +640,12 @@
         .lesson-objective { margin: 14px 0 18px; padding: 13px 15px; border: 1px solid rgba(78, 201, 176, 0.26); border-left: 3px solid #4ec9b0; border-radius: 8px; background: rgba(78, 201, 176, 0.07); }
         .lesson-objective strong { color: #73d9c3; font-size: 12px; }
         .lesson-objective p { margin-top: 5px; color: #cbd5d1; font-size: 13px; line-height: 1.5; }
+        .lesson-detail-card { display: grid; gap: 10px; margin: 18px 0; padding: 15px; border: 1px solid #dce8de; border-radius: 8px; background: #f7f9f6; }
+        .lesson-detail-card > div { padding-bottom: 9px; border-bottom: 1px solid #e5ebe5; }
+        .lesson-detail-card > div:last-child { padding: 0; border: 0; }
+        .lesson-detail-card strong { color: var(--green); font-size: 12px; }
+        .lesson-detail-card p { margin: 4px 0 0; color: #515d53; font-size: 13px; line-height: 1.5; }
+        .lesson-common-mistake { padding: 9px 11px !important; border: 1px solid #eadfbd !important; border-radius: 6px; background: #f8f5e9; }
         .learning-steps { display: flex; gap: 8px; margin: 18px 0; }
         .learning-steps span { display: flex; flex: 1; align-items: center; gap: 7px; color: #9da3ad; font-size: 11px; }
         .learning-steps b { display: inline-flex; width: 21px; height: 21px; align-items: center; justify-content: center; border-radius: 50%; background: #272b32; color: #78b7ea; }
@@ -960,6 +966,10 @@
         html[data-theme="dark"] .lesson-meta-row .lesson-unit-tag { border-color: #415646; background: #29372c; color: #b1ceb5; }
         html[data-theme="dark"] .lesson-objective,
         html[data-theme="dark"] .task-card { border-color: #3c4b3e; background: #252d26; }
+        html[data-theme="dark"] .lesson-detail-card { border-color: #3c4b3e; background: #242a25; }
+        html[data-theme="dark"] .lesson-detail-card > div { border-color: #39423a; }
+        html[data-theme="dark"] .lesson-detail-card p { color: #c5d0c6; }
+        html[data-theme="dark"] .lesson-common-mistake { border-color: #514832 !important; background: #302c21; }
         html[data-theme="dark"] .lesson-objective strong,
         html[data-theme="dark"] .task-card h3 { color: #a9c9ae; }
         html[data-theme="dark"] .lesson-objective p { color: #c5d0c6; }

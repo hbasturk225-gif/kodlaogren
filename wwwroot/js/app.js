@@ -1,6 +1,17 @@
         const mufredat = window.mufredat;
 
 const DURUM_ANAHTARI = "kod_akademisi_durum_v2";
+const MUFREDAT_SURUMU = 2;
+const ESKI_DERS_DOSYALARI = {
+    v1: {
+        csharp: ["01_MerhabaDunya.md", "02_Degiskenler.md", "03_OndalikliSayilar.md", "04_Metinler.md", "05_Mantiksal.md", "06_TurDonusumleri.md", "07_Kosullar.md", "08_CokluKosullar.md", "09_SwitchCase.md", "10_ForDongusu.md", "11_WhileDongusu.md", "12_Diziler.md", "13_ForeachDongusu.md", "14_Listeler.md", "15_Metotlar.md", "16_SiniflarOOP.md", "Proje1_VKI.md", "Proje2_MiniATM.md", "Proje3_NotOrtalamasi.md", "Proje4_SepetIndirimi.md"],
+        python: ["01_MerhabaPython.py", "02_Degiskenler.py", "03_FString.py", "04_TurDonusumu.py", "05_Kosullar.py", "06_Elif.py", "07_ForRange.py", "08_WhileDongusu.py", "09_Listeler.py", "10_ListeMetotlari.py", "11_ListeDongu.py", "12_Sozlukler.py", "13_Fonksiyonlar.py", "14_Siniflar.py", "Proje1_VKI.py", "Proje2_MiniATM.py", "Proje3_Ortalama.py", "Proje4_Sepet.py"]
+    },
+    v2: {
+        csharp: ["01_MerhabaDunya.md", "02_Degiskenler.md", "03_OndalikliSayilar.md", "04_Metinler.md", "05_Mantiksal.md", "06_TurDonusumleri.md", "07_Kosullar.md", "08_CokluKosullar.md", "09_SwitchCase.md", "10_ForDongusu.md", "11_WhileDongusu.md", "12_Diziler.md", "13_ForeachDongusu.md", "14_Listeler.md", "15_Metotlar.md", "16_SiniflarOOP.md", "Proje1_VKI.md", "Proje2_MiniATM.md", "Proje3_NotOrtalamasi.md", "Proje4_SepetIndirimi.md", "21_Listeler.md", "22_ListedeArama.md", "23_Sozluk.md", "24_Siralama.md", "25_Metotlar.md", "26_Dogrulama.md", "27_HataMesaji.md", "28_ProjePlani.md", "29_ProjeVerileri.md", "30_ProjeButce.md", "31_ButceTakipProjesi.md"],
+        python: ["01_MerhabaPython.py", "02_Degiskenler.py", "03_FString.py", "04_TurDonusumu.py", "05_Kosullar.py", "06_Elif.py", "07_ForRange.py", "08_WhileDongusu.py", "09_Listeler.py", "10_ListeMetotlari.py", "11_ListeDongu.py", "12_Sozlukler.py", "13_Fonksiyonlar.py", "14_Siniflar.py", "Proje1_VKI.py", "Proje2_MiniATM.py", "Proje3_Ortalama.py", "Proje4_Sepet.py", "19_Listeler.py", "20_ListedeArama.py", "21_Sozluk.py", "22_EnYuksek.py", "23_Fonksiyonlar.py", "24_Dogrulama.py", "25_HataMesaji.py", "26_ProjePlani.py", "27_ProjeVerileri.py", "28_ProjeButce.py", "29_ButceTakipProjesi.py"]
+    }
+};
 let varsayilanDurum = {
             xp: 0,
             kupalar: 0,
@@ -11,24 +22,74 @@ let varsayilanDurum = {
             tamamlanmaTarihleri: {},
             gunlukSeri: 0,
             gunlukHedef: 2,
-            sonCalismaTarihi: null
+            sonCalismaTarihi: null,
+            mufredatSurumu: MUFREDAT_SURUMU
         };
+
+        function eskiDersIndexiniBul(dilId, eskiIndex, kaynakSurumu) {
+            const eskiDosya = ESKI_DERS_DOSYALARI[kaynakSurumu]?.[dilId]?.[eskiIndex];
+            if (!eskiDosya) return -1;
+            return mufredat[dilId]?.dersler.findIndex(ders => ders.id === eskiDosya || ders.dosyaAdi === eskiDosya) ?? -1;
+        }
+
+        function eskiDersKaydiniTasi(kayit, kaynakSurumu) {
+            const tasinanTamamlananlar = { csharp: [], python: [] };
+            const tasinanIpuclari = { csharp: {}, python: {} };
+            const tasinanTaslaklar = {};
+            const tasinanTarihler = {};
+
+            for (const dilId of ["csharp", "python"]) {
+                for (const eskiIndex of kayit.tamamlananlar?.[dilId] || []) {
+                    const yeniIndex = eskiDersIndexiniBul(dilId, eskiIndex, kaynakSurumu);
+                    if (yeniIndex >= 0 && !tasinanTamamlananlar[dilId].includes(yeniIndex)) tasinanTamamlananlar[dilId].push(yeniIndex);
+                }
+                for (const [eskiIndex, miktar] of Object.entries(kayit.acilanIpuclari?.[dilId] || {})) {
+                    const yeniIndex = eskiDersIndexiniBul(dilId, Number(eskiIndex), kaynakSurumu);
+                    if (yeniIndex >= 0) tasinanIpuclari[dilId][yeniIndex] = miktar;
+                }
+            }
+
+            for (const [anahtar, deger] of Object.entries(kayit.kodTaslaklari || {})) {
+                const eslesme = /^(csharp|python):(\d+)$/.exec(anahtar);
+                if (!eslesme) continue;
+                const [, dilId, eskiIndex] = eslesme;
+                const yeniIndex = eskiDersIndexiniBul(dilId, Number(eskiIndex), kaynakSurumu);
+                if (yeniIndex >= 0) tasinanTaslaklar[`${dilId}:${yeniIndex}`] = deger;
+            }
+
+            for (const [anahtar, deger] of Object.entries(kayit.tamamlanmaTarihleri || {})) {
+                const eslesme = /^(csharp|python):(\d+)$/.exec(anahtar);
+                if (!eslesme) continue;
+                const [, dilId, eskiIndex] = eslesme;
+                const yeniIndex = eskiDersIndexiniBul(dilId, Number(eskiIndex), kaynakSurumu);
+                if (yeniIndex >= 0) tasinanTarihler[`${dilId}:${yeniIndex}`] = deger;
+            }
+
+            return { tamamlananlar: tasinanTamamlananlar, acilanIpuclari: tasinanIpuclari, kodTaslaklari: tasinanTaslaklar, tamamlanmaTarihleri: tasinanTarihler };
+        }
 
         function durumuYukle() {
             try {
-                const kayit = JSON.parse(localStorage.getItem(DURUM_ANAHTARI) || "null")
-                    || JSON.parse(localStorage.getItem("kod_akademisi_durum_v1") || "null")
-                    || {};
-                return {
+                const yeniKayit = JSON.parse(localStorage.getItem(DURUM_ANAHTARI) || "null");
+                const eskiKayit = yeniKayit ? null : JSON.parse(localStorage.getItem("kod_akademisi_durum_v1") || "null");
+                const kayit = yeniKayit || eskiKayit || {};
+                const surum = kayit.mufredatSurumu === MUFREDAT_SURUMU ? MUFREDAT_SURUMU : eskiKayit ? "v1" : "v2";
+                const tasinmisKayit = surum === MUFREDAT_SURUMU ? kayit : { ...kayit, ...eskiDersKaydiniTasi(kayit, surum), mufredatSurumu: MUFREDAT_SURUMU };
+                const sonuc = {
                     ...varsayilanDurum,
-                    ...kayit,
-                    tamamlananlar: { ...varsayilanDurum.tamamlananlar, ...(kayit.tamamlananlar || {}) },
-                    acilanIpuclari: { ...varsayilanDurum.acilanIpuclari, ...(kayit.acilanIpuclari || {}) },
-                    kodTaslaklari: kayit.kodTaslaklari || {},
-                    tamamlanmaTarihleri: kayit.tamamlanmaTarihleri || {},
-                    gunlukSeri: Number.isFinite(kayit.gunlukSeri) ? kayit.gunlukSeri : 0,
-                    gunlukHedef: [1, 2, 3, 5].includes(Number(kayit.gunlukHedef)) ? Number(kayit.gunlukHedef) : 2
+                    ...tasinmisKayit,
+                    tamamlananlar: { ...varsayilanDurum.tamamlananlar, ...(tasinmisKayit.tamamlananlar || {}) },
+                    acilanIpuclari: { ...varsayilanDurum.acilanIpuclari, ...(tasinmisKayit.acilanIpuclari || {}) },
+                    kodTaslaklari: tasinmisKayit.kodTaslaklari || {},
+                    tamamlanmaTarihleri: tasinmisKayit.tamamlanmaTarihleri || {},
+                    gunlukSeri: Number.isFinite(tasinmisKayit.gunlukSeri) ? tasinmisKayit.gunlukSeri : 0,
+                    gunlukHedef: [1, 2, 3, 5].includes(Number(tasinmisKayit.gunlukHedef)) ? Number(tasinmisKayit.gunlukHedef) : 2,
+                    mufredatSurumu: MUFREDAT_SURUMU
                 };
+                if (surum !== MUFREDAT_SURUMU) {
+                    try { localStorage.setItem(DURUM_ANAHTARI, JSON.stringify(sonuc)); } catch { }
+                }
+                return sonuc;
             } catch {
                 return structuredClone(varsayilanDurum);
             }
@@ -710,6 +771,7 @@ let varsayilanDurum = {
                     <p>${ders.baslik.replace(/^Ders \d+:\s*/, "")} konusunu öğrenip küçük bir kod göreviyle uygulamak.</p>
                 </div>
                 ${ders.aciklama}
+                ${ders.ogrenmeDetayi ? `<aside class="lesson-detail-card"><div><strong>Temel fikir</strong><p>${ders.ogrenmeDetayi.anaFikir}</p></div><div><strong>Nerede kullanılır?</strong><p>${ders.ogrenmeDetayi.neden}</p></div><div class="lesson-common-mistake"><strong>Dikkat</strong><p>${ders.ogrenmeDetayi.dikkat}</p></div></aside>` : ""}
                 <div class="learning-steps" aria-label="Ders adımları">
                     <span><b>1</b> Konuyu oku</span><span><b>2</b> Görevi çöz</span><span><b>3</b> Çıktını kontrol et</span>
                 </div>
@@ -833,7 +895,8 @@ let varsayilanDurum = {
                 tamamlanmaTarihleri: {},
                 gunlukSeri: 0,
                 gunlukHedef: 2,
-                sonCalismaTarihi: null
+                sonCalismaTarihi: null,
+                mufredatSurumu: MUFREDAT_SURUMU
             };
             durumuKaydet();
             anaEkranaDon();
