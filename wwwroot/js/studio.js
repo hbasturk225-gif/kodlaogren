@@ -12,10 +12,10 @@ function projeKaydet() {
     const mesaj = document.getElementById("projeKaydi");
     try {
         localStorage.setItem(atolye.anahtar, JSON.stringify(atolye));
-        mesaj.textContent = "Bu tarayıcıya kaydedildi";
+        mesaj.textContent = t("Bu tarayıcıya kaydedildi","Saved in this browser");
         return true;
     } catch {
-        mesaj.textContent = "Kaydedilemedi. Kodunu indirerek sakla.";
+        mesaj.textContent = t("Kaydedilemedi. Kodunu indirerek sakla.","Save failed. Download your code.");
         return false;
     }
 }
@@ -23,33 +23,37 @@ function projeKaydet() {
 function atolyeAc(dilId, tur = "gorev") {
     if (atolye && !projeKaydet()) return;
     const dil = mufredat[dilId];
+    const project = paths[tur];
     const rehber = tur === "gorev";
+    const steps = project?.steps ?? (rehber ? (english ? ["Add your own tasks.","Number each task starting at one.","Show only unfinished tasks.","Try an empty list."] : projeAdimlari) : []);
     const anahtar = "atolye-v1:" + dilId + ":" + tur;
     let kayit;
     try { kayit = JSON.parse(localStorage.getItem(anahtar)); } catch {}
     const ornek = dilId === "python"
         ? 'gorevler = ["Kitap oku", "Bisiklete bin"]\nfor gorev in gorevler:\n    print(gorev)\n'
         : 'var gorevler = new List<string> { "Kitap oku", "Bisiklete bin" };\nforeach (var gorev in gorevler)\n{\n    Console.WriteLine(gorev);\n}\n';
-    atolye = { anahtar, kod: kayit?.kod ?? (rehber ? ornek : ""), adimlar: kayit?.adimlar ?? [] };
+    atolye = { tur, anahtar, kod: kayit?.kod ?? project?.code ?? (rehber ? (english ? ornek.replace("Kitap oku","Read").replace("Bisiklete bin","Cycle") : ornek) : ""), adimlar: kayit?.adimlar ?? [] };
     aktifDilId = dilId;
     ekraniGoster("workspaceScreen");
-    document.querySelector(".path-return-btn").textContent = "‹ Ana sayfa";
+    document.querySelector(".path-return-btn").textContent = t("‹ Ana sayfa","‹ Home");
     document.querySelector(".lesson-footer").classList.add("hidden");
-    document.getElementById("tabLessonName").textContent = dil.ad + " atölyesi";
+    document.getElementById("tabLessonName").textContent = dil.ad + t(" atölyesi"," studio");
     document.getElementById("editorFileBadge").textContent = dil.rozet;
     document.getElementById("editorFileName").textContent = dilId === "python" ? "main.py" : "proje.csx";
     const panel = document.getElementById("dersIcerigi");
     panel.innerHTML = `
         <div class="studio-tabs">
-            <button class="vs-btn" aria-pressed="${rehber}" onclick="atolyeAc(aktifDilId)">Görev listesi</button>
-            <button class="vs-btn" aria-pressed="${!rehber}" onclick="atolyeAc(aktifDilId,'serbest')">Kendi projem</button>
+            <button class="vs-btn" aria-pressed="${rehber}" onclick="atolyeAc(aktifDilId)">${t("Görev listesi","Task list")}</button>
+            <button class="vs-btn" aria-pressed="${tur==="serbest"}" onclick="atolyeAc(aktifDilId,'serbest')">${t("Kendi projem","My project")}</button>
         </div>
-        <h1>${rehber ? "Günlük görev listem" : "Kendi projem"}</h1>
-        <p>${rehber ? "Önce örneği çalıştır. Sonra her değişiklikten sonra çıktıyı kontrol edip bitirdiğin adımı işaretle." : "Programın ne yapacağını bir cümleyle yaz. Örnek verilerini koda ekle ve ilk özelliği çalıştır."}</p>
-        ${rehber ? projeAdimlari.map((metin,i) => `<label class="studio-step"><input type="checkbox" ${atolye.adimlar[i] ? "checked" : ""}>${metin}</label>`).join("") : ""}
-        <p>Burada istediğin çıktıyı üretebilirsin. Her sekmenin kodu ayrı saklanır. Çalıştırırken klavyeden veri girişi desteklenmiyor.</p>
-        <button class="vs-btn primary" onclick="projeIndir()">Kodu indir</button>
-        <button class="vs-btn" onclick="sozluguAc()">Sözlük</button>
+        <h1>${project?.title ?? (rehber ? t("Günlük görev listem","My task list") : t("Kendi projem","My project"))}</h1>
+        <p>${project?.intro ?? t("Kodunu çalıştır ve her adımda çıktıyı kontrol et.","Run your code and check the output after each change.")}</p>
+        ${steps.length ? steps.map((metin,i) => `<label class="studio-step"><input type="checkbox" ${atolye.adimlar[i] ? "checked" : ""}>${metin}</label>`).join("") : ""}
+        <p>${t("Kod bu tarayıcıda saklanır. Klavyeden veri girişi desteklenmiyor.","Code is stored in this browser. Interactive input is unavailable.")}</p>
+        <button class="vs-btn" onclick="shareCode()">${t("Bağlantıyı kopyala","Copy link")}</button>
+        <output id="shareStatus"></output>
+        <button class="vs-btn primary" onclick="projeIndir()">${t("Kodu indir","Download")}</button>
+        <button class="vs-btn" onclick="sozluguAc()">${t("Sözlük","Glossary")}</button>
         <p id="projeKaydi" role="status"></p>`;
     panel.querySelectorAll("input").forEach((kutucuk,i) => {
         kutucuk.onchange = () => {
@@ -59,7 +63,7 @@ function atolyeAc(dilId, tur = "gorev") {
     });
     panel.scrollTop = 0;
     terminaliTemizle();
-    document.getElementById("problemCountTab").textContent = "Sorunlar (0)";
+    document.getElementById("problemCountTab").textContent = t("Sorunlar (0)","Issues (0)");
     setEditorKodu(atolye.kod, dil.monacoDil);
     projeKaydet();
 }

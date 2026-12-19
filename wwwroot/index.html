@@ -5,6 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Kod Akademisi - İnteraktif Yazılım Öğrenme Platformu</title>
     <link rel="stylesheet" href="css/site.css">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <meta name="theme-color" content="#356b4f">
+    <link rel="icon" href="/icon.svg">
 </head>
 <body>
 
@@ -15,6 +18,7 @@
                 <div class="brand-lockup">
                     <span class="brand-mark">KA</span>
                     <span class="brand-title">Kod Akademisi</span>
+                    <select id="locale" aria-label="Dil / Language" onchange="changeLanguage(this.value)"><option value="tr">Türkçe</option><option value="en">English</option></select>
                 </div>
             </div>
             <div class="hud-stats">
@@ -28,8 +32,8 @@
         <div class="home-container">
             <div class="home-hero">
                 <div class="section-kicker">PROGRAMLAMA ÖĞREN</div>
-                <h1>Hangi Yazılım Dilini Öğrenmek İstiyorsun?</h1>
-                <p>Bir dil seç ve kendi hızında adım adım ilerle.</p>
+                <h1>Ne yapmak istiyorsun?</h1>
+                <div id="goals"></div>
             </div>
 
             <section class="study-dashboard" id="studyDashboard" aria-label="Öğrenme özeti"></section>
@@ -39,7 +43,9 @@
                 <button class="vs-btn" onclick="atolyeAc('python')">Python atölyesi →</button>
             </section>
 
+            <section class="studio" id="daily"></section>
             <div class="lang-grid" id="langGrid"></div>
+            <section class="studio" id="account"></section>
         </div>
     </div>
 
@@ -131,7 +137,11 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.45.0/min/vs/loader.min.js"></script>
     <script src="js/curriculum.js"></script>
     <script src="js/curriculum-plan.js"></script>
+    <script src="js/language.js"></script>
+    <script src="js/paths.js"></script>
     <script src="js/studio.js"></script>
     <script src="js/app.js"></script>
+    <script src="js/config.js"></script>
+    <script src="js/community.js"></script>
 </body>
 </html>
