@@ -26,7 +26,7 @@ const MAX_OUTPUT_BYTES = 20_000;
 function stripLiteralsAndComments(code: string, language: string): string {
   const pattern = language === "python"
     ? /(?:(?:[fF][rR]?|[rR][fF])("""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|("""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|#.*$)/gm
-    : /(\$@"(?:""|[^"])*"|@\$"(?:""|[^"])*"|\$"(?:\\.|[^"\\])*"|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\/\/.*$|\/\*[\s\S]*?\*\/)/gm;
+    : /(\$@"(?:""|[^"])*"|@\$"(?:""|[^"])*"|\$"(?:\\.|[^"\\])*")|@"(?:""|[^"])*"|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\/\/.*$|\/\*[\s\S]*?\*\//gm;
 
   return code.replace(pattern, (match, interpolatedString) => {
     const masked = match.replace(/[^\r\n]/g, " ");
@@ -66,10 +66,7 @@ function checkRules(code: string, language: string, rules?: Rules | null): strin
   if (has(/\bnew\s+[A-Za-z_]/)) constructs.add("new");
   if (has(/\[[^\]\r\n]+\]/)) constructs.add("indexAccess");
 
-  for (const op of [">=", "<=", "==", "!=", "//", "+", "-", "*", "/", ">", "<"]) {
-    const escaped = op.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    if (has(new RegExp("\\s" + escaped + "\\s"))) operators.add(op);
-  }
+  for (const op of clean.match(/>=|<=|==|!=|\/\/|[+*/<>-]/g) ?? []) operators.add(op);
   const callPattern = /(?:\.\s*)?([A-Za-z_]\w*)\s*\(/g;
   for (const match of clean.matchAll(callPattern)) calls.add(match[1]);
 
@@ -77,7 +74,7 @@ function checkRules(code: string, language: string, rules?: Rules | null): strin
     for (const match of clean.matchAll(/^\s*([A-Za-z_]\w*)\s*=/gm)) declarations.add(match[1]);
     for (const match of clean.matchAll(/^\s*def\s+([A-Za-z_]\w*)\s*\(/gm)) methods.add(match[1]);
   } else {
-    for (const match of clean.matchAll(/\b(?:var|int|string|double|float|bool|char|decimal)\s+([A-Za-z_]\w*)\s*(?:=|;|,)/g)) declarations.add(match[1]);
+    for (const match of clean.matchAll(/\b(?:var|int|string|double|float|bool|char|decimal|(?:List|Dictionary)\s*<[\w,\s]+>)(?:\s*\[\s*\])?\s+([A-Za-z_]\w*)\s*(?:=|;|,)/g)) declarations.add(match[1]);
     for (const match of clean.matchAll(/\b(?:void|int|string|double|float|bool|char|decimal)\s+([A-Za-z_]\w*)\s*\(/g)) methods.add(match[1]);
   }
   for (const match of clean.matchAll(/\bclass\s+([A-Za-z_]\w*)/g)) classes.add(match[1]);

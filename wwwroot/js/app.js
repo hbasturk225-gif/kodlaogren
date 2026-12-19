@@ -99,6 +99,8 @@ let varsayilanDurum = {
         let aktifDilId = "csharp";
         let aktifDersIndex = 0;
         let monacoEditor = null;
+        let editorSurumu = 0;
+        let sonCalistirma = -1;
         let analizZamanlayici = null;
         let taslakZamanlayici = null;
 
@@ -160,6 +162,13 @@ let varsayilanDurum = {
         }
 
         function taslagiKaydet() {
+            if (sonCalistirma === editorSurumu) {
+                terminaliTemizle();
+                document.getElementById("cikti").textContent = "Kod değişti. Güncel sonucu görmek için tekrar çalıştır.";
+            }
+            editorSurumu++;
+            if (document.getElementById("workspaceScreen").classList.contains("hidden")) return;
+            if (atolye) return projeKaydet();
             if (!monacoEditor && !document.getElementById("fallbackTextarea")) return;
             durum.kodTaslaklari[dersTaslakAnahtari()] = getEditorKodu();
             clearTimeout(taslakZamanlayici);
@@ -169,6 +178,8 @@ let varsayilanDurum = {
         }
 
         window.addEventListener("pagehide", () => {
+            if (document.getElementById("workspaceScreen").classList.contains("hidden")) return;
+            if (atolye) return projeKaydet();
             if (!monacoEditor && !document.getElementById("fallbackTextarea")) return;
             durum.kodTaslaklari[dersTaslakAnahtari()] = getEditorKodu();
             try { localStorage.setItem(DURUM_ANAHTARI, JSON.stringify(durum)); } catch { }
@@ -198,6 +209,8 @@ let varsayilanDurum = {
         }
 
         function ekraniGoster(ekranId) {
+            editorSurumu++;
+            if (ekranId !== "workspaceScreen") atolye = null;
             document.getElementById("homeScreen").classList.add("hidden");
             document.getElementById("pathScreen").classList.add("hidden");
             document.getElementById("workspaceScreen").classList.add("hidden");
@@ -624,6 +637,7 @@ let varsayilanDurum = {
 
         async function canliHataKontrolu() {
             if (!monacoEditor) return;
+            const surum = editorSurumu;
             try {
                 const yanit = await fetch("/analiz", {
                     method: "POST",
@@ -632,6 +646,7 @@ let varsayilanDurum = {
                 });
                 if (!yanit.ok) return;
                 const hatalar = await yanit.json();
+                if (surum !== editorSurumu || sonCalistirma === surum) return;
                 const markers = hatalar.map(h => ({
                     severity: monaco.MarkerSeverity.Error,
                     startLineNumber: h.baslangicSatir,
@@ -651,15 +666,16 @@ let varsayilanDurum = {
                 kodOnerileriniKaydet(monaco);
 
                 const container = document.getElementById("editorContainer");
+                const mevcutKod = getEditorKodu();
                 container.innerHTML = "";
                 monacoEditor = monaco.editor.create(container, {
-                    value: "",
-                    language: "csharp",
+                    value: mevcutKod,
+                    language: mufredat[aktifDilId].monacoDil,
                     theme: "vs-dark",
                     fontSize: 15,
                     fontFamily: "Consolas, 'Courier New', monospace",
                     automaticLayout: true,
-                    minimap: { enabled: true },
+                    minimap: { enabled: false },
                     scrollBeyondLastLine: false,
                     padding: { top: 14 },
                     quickSuggestions: { other: true, comments: false, strings: false },
@@ -698,6 +714,7 @@ let varsayilanDurum = {
         document.getElementById("fallbackTextarea").addEventListener("input", taslagiKaydet);
 
         function terminaliTemizle() {
+            editorSurumu++;
             const ciktiDiv = document.getElementById("cikti");
             ciktiDiv.innerText = "";
             ciktiDiv.classList.remove("cikti-hata");
@@ -745,6 +762,10 @@ let varsayilanDurum = {
         }
 
         function dersiYukle() {
+            editorSurumu++;
+            document.querySelector(".path-return-btn").textContent = "‹ Kursa dön";
+            document.querySelector(".lesson-footer").classList.remove("hidden");
+            document.getElementById("dersIcerigi").scrollTop = 0;
             const dil = mufredat[aktifDilId];
             const ders = dil.dersler[aktifDersIndex];
             const tamamlananListesi = durum.tamamlananlar[aktifDilId] || [];
@@ -755,7 +776,7 @@ let varsayilanDurum = {
 
             document.getElementById("tabLessonName").innerText = ders.dosyaAdi;
             document.getElementById("editorFileBadge").innerText = dil.rozet;
-            document.getElementById("editorFileName").innerText = ders.dosyaAdi;
+            document.getElementById("editorFileName").innerText = dil.dosyaAdi;
 
             document.getElementById("dersIcerigi").innerHTML = `
                 <div class="lesson-meta-row">
@@ -810,24 +831,38 @@ let varsayilanDurum = {
 
         async function koduCalistir() {
             const kod = getEditorKodu();
+            if (!kod.trim()) {
+                terminaliTemizle();
+                document.getElementById("cikti").textContent = "Önce editöre kod yaz.";
+                return;
+            }
+            const surum = ++editorSurumu;
+            sonCalistirma = surum;
             const ciktiDiv = document.getElementById("cikti");
             const durumDiv = document.getElementById("durum");
             const dil = mufredat[aktifDilId];
             const ders = dil.dersler[aktifDersIndex];
 
             ciktiDiv.classList.remove("cikti-hata");
-            ciktiDiv.innerText = "Çalıştırılıyor ve kod inceleniyor...";
+            ciktiDiv.innerText = atolye ? "Çalıştırılıyor..." : "Çalıştırılıyor ve kod inceleniyor...";
             durumDiv.innerHTML = "";
 
             try {
                 const yanit = await fetch("/calistir", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ kod: kod, dil: aktifDilId, kurallar: ders.kurallar || null })
+                    body: JSON.stringify({ kod, dil: aktifDilId, kurallar: atolye ? null : ders.kurallar || null })
                 });
 
                 const veri = await yanit.json();
+                if (surum !== editorSurumu) return;
                 ciktiDiv.innerText = veri.cikti;
+                if (atolye || !yanit.ok) {
+                    ciktiDiv.classList.toggle("cikti-hata", !veri.basarili);
+                    document.getElementById("problemCountTab").textContent = veri.basarili ? "Sorunlar (0)" : "Sorunlar (1)";
+                    if (veri.basarili && !veri.cikti) ciktiDiv.textContent = "Program çalıştı ve çıktı üretmedi.";
+                    return;
+                }
 
                 if (!veri.basarili) {
                     ciktiDiv.classList.add("cikti-hata");
@@ -843,15 +878,22 @@ let varsayilanDurum = {
                 const sorunSayisi = Number(!ciktiDogru) + Number(!yapiDogru);
                 document.getElementById("problemCountTab").innerText = `Sorunlar (${sorunSayisi})`;
 
-                if (!ciktiDogru) {
-                    testRaporunuCiz({ calisma: true, cikti: false, yapi: yapiDogru });
-                    if (veri.incelemeHatasi) durumDiv.innerHTML += `<div class="msg-warn">${veri.incelemeHatasi}</div>`;
-                    return;
-                }
-
-                if (veri.incelemeHatasi) {
-                    testRaporunuCiz({ calisma: true, cikti: true, yapi: false });
-                    durumDiv.innerHTML += `<div class="msg-warn">${veri.incelemeHatasi}</div>`;
+                if (sorunSayisi) {
+                    testRaporunuCiz({ calisma: true, cikti: ciktiDogru, yapi: yapiDogru });
+                    const mesaj = document.createElement("div");
+                    mesaj.className = "msg-warn";
+                    const notlar = [];
+                    if (!ciktiDogru) {
+                        const beklenen = ders.beklenenCikti.trim().split(/\r?\n/);
+                        const gelen = veri.cikti.trim().split(/\r?\n/);
+                        const satirlar = kullaniciCiktisi.split("\n");
+                        const fark = hedefCikti.split("\n").findIndex((s, i) => s !== satirlar[i]);
+                        const i = fark < 0 ? beklenen.length : fark;
+                        notlar.push(`${i + 1}. satırda fark var.\nBeklenen: ${beklenen[i] ?? "(satır yok)"}\nSenin çıktın: ${gelen[i] || "(boş)"}`);
+                    }
+                    if (!yapiDogru) notlar.push(veri.incelemeHatasi);
+                    mesaj.textContent = notlar.join("\n");
+                    durumDiv.append(mesaj);
                     return;
                 }
 
@@ -883,7 +925,7 @@ let varsayilanDurum = {
                     durumDiv.innerHTML += `<div class="msg-ok">${dil.ad} öğrenme yolunu tamamladın.</div>`;
                 }
             } catch (err) {
-                ciktiDiv.innerText = "Sunucuya bağlanılamadı. Terminalde 'dotnet run' komutunun çalıştığından emin ol.";
+                if (surum === editorSurumu) ciktiDiv.innerText = "Kod çalıştırma hizmetine ulaşılamadı. Biraz sonra tekrar dene.";
             }
         }
 

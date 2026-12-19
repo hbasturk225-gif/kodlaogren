@@ -9,6 +9,22 @@
         }
 
         .hidden { display: none !important; }
+        .studio, .studio-tabs { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-bottom:22px; }
+        .studio { padding:18px 22px; border:1px solid var(--line); background:var(--green-soft); border-radius:10px; }
+        .studio > div { flex:1 1 340px; }
+        .studio h2 { font-size:18px; color:var(--ink); }
+        .studio p { font-size:14px; margin-top:5px; color:var(--muted); }
+        .studio-tabs button[aria-pressed=true] { box-shadow:inset 0 -3px var(--green); }
+        .studio-step { display:flex; gap:12px; align-items:start; padding:13px 0; border-top:1px solid var(--line); color:var(--ink); font-size:14px; line-height:1.5; cursor:pointer; }
+        .studio-step input { flex:none; width:18px; height:18px; accent-color:var(--green); }
+        .studio-step:has(:checked) { color:var(--muted); text-decoration:line-through; }
+        #projeKaydi { margin-top:12px; font-size:12px; }
+        .terminal-body .test-report { color:var(--ink); }
+        .terminal-body .msg-warn { white-space:pre-wrap; overflow-wrap:anywhere; }
+        @media(max-width:540px) {
+            .studio { padding:14px; }
+            .studio button.vs-btn { flex:1 1 auto; font-size:12px; }
+        }
 
         /* Üst Oyunlaştırma HUD Barı */
         .top-hud {
